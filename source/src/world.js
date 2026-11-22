@@ -376,6 +376,64 @@ function makeWorld(D, T, flyPts, POSES) {
   const snow = new Float32Array(9000 * 4);
   for (let i = 0; i < snow.length; i++) snow[i] = rnd();
 
+  // --- the sky: floating islands over the reef, then an asteroid belt around a crystal monolith
+  // sky mesh ids: 26-29 islands, 30 crystal cluster (plus the boulders 0-3 and the rock chunks 14-16)
+  rseed(40);
+  const isl = [0, 1, 2, 3].map(meshIsland), cry = meshCrystal().build();
+  const sky = {}, sbig = Array.from({ length: nCells }, () => []), ssmall = Array.from({ length: nCells }, () => []), sglints = [];
+  const put = (mesh, x, y, z, sc, q, mat, seed, bob = 0, ts = 1) => (sky[mesh] ||= []).push(x, y, z, sc, q[0], q[1], q[2], q[3], mat, seed, ts, bob);
+  const ISLES = [[42, 46, -28, 22, 0], [-50, 82, 20, 32, 1], [22, 122, 72, 30, 2], [92, 152, -60, 40, 3], [-80, 178, -90, 36, 0], [-10, 215, -10, 46, 1], [110, 245, 80, 30, 2], [-122, 124, 112, 28, 3]];
+  for (let i = 0; i < 60 && ISLES.length < 26; i++) {
+    const a = rnd() * TAU, r = rr(25, 172), c = [cos(a) * r, rr(26, 275), sin(a) * r, rr(6, 15), rnd() * 4 | 0];
+    if (!ISLES.some((o) => hypot(o[0] - c[0], (o[1] - c[1]) * 0.7, o[2] - c[2]) < (o[3] + c[3]) * 1.5)) ISLES.push(c);
+  }
+  for (const [x, y, z, sc, v] of ISLES) {
+    const m = isl[v], yaw = rnd() * TAU, cs = cos(yaw), sn = sin(yaw), hero = sc > 20;
+    put(26 + v, x, y, z, sc, qAxis(0, 1, 0, yaw), 6, rnd());
+    // a point on the island: local vertex k of list L -> world
+    const at = (L) => { const k = (rnd() * L.length / 3 | 0) * 3; return [x + (cs * L[k] + sn * L[k + 2]) * sc, y + L[k + 1] * sc, z + (cs * L[k + 2] - sn * L[k]) * sc]; };
+    // meadow
+    for (let i = sc * sc * 7; i > 0; i--) { const p = at(m.tops), n = 2 + (rnd() * 2 | 0), yw = rnd() * TAU; for (let j = 0; j < n; j++) leaf(ssmall, p[0] + rr(-0.5, 0.5), p[1] - 0.06, p[2] + rr(-0.5, 0.5), rr(0.35, 1.1), yw + j * TAU / n, rr(0.05, 0.6), rr(0.07, 0.16), 0.3, 8, rnd(), rnd(), rr(0.3, 0.75)); }
+    // glowing flowers in clumps, fireflies over them
+    for (let i = sc * 1.6; i > 0; i--) {
+      const p = at(m.tops), n = 6 + rnd() * 9 | 0, s1 = rnd();
+      for (let j = 0; j < n; j++) leaf(sbig, p[0] + rr(-0.5, 0.5), p[1] - 0.1, p[2] + rr(-0.5, 0.5), rr(1.2, 3.4), rnd() * TAU, rr(0.1, 0.75), rr(0.35, 0.8), 1, 10, s1, rnd(), rr(0.35, 0.8));
+      for (let j = 0; j < 5; j++) sglints.push(p[0] + rr(-2, 2), p[1] + rr(0.5, 5), p[2] + rr(-2, 2), 3, rnd(), rnd(), rr(0.05, 0.12), 0);
+    }
+    // vines hanging from the underside
+    for (let i = sc * 1.5; i > 0; i--) {
+      const p = at(m.unders), len = rr(0.25, 1) * sc * 0.8, yw = rnd() * TAU, s1 = rnd();
+      for (let h = 0; h < len; h += 1.5) {
+        leaf(sbig, p[0], p[1] - h, p[2], 2, yw, PI - 0.08, 0.16, h, 1, rnd(), rnd(), 0.3);
+        for (let j = 0; j < 2; j++) leaf(sbig, p[0], p[1] - h - rnd(), p[2], rr(1.3, 2.6), rnd() * TAU, PI - rr(0.3, 0.9), rr(0.3, 0.6), h, 9, s1, rnd(), rr(0.35, 0.8));
+        if (rnd() < 0.5) sglints.push(p[0] + rr(-0.6, 0.6), p[1] - h, p[2] + rr(-0.6, 0.6), h, rnd(), rnd(), rr(0.04, 0.09), 0);
+      }
+    }
+    // crystals on top and underneath, loose rocks drifting around
+    for (let i = 1 + sc / 7 | 0; i > 0; i--) { const p = at(m.tops); put(30, p[0], p[1] - 0.2, p[2], rr(1.2, sc * 0.2), qMul(qAxis(0, 1, 0, rnd() * TAU), qAxis(1, 0, 0, rr(-0.25, 0.25))), 7, rnd()); }
+    for (let i = sc / 9 | 0; i > 0; i--) { const p = at(m.unders); put(30, p[0], p[1] + 0.3, p[2], rr(1.5, sc * 0.16), qMul(qAxis(0, 1, 0, rnd() * TAU), qAxis(1, 0, 0, PI + rr(-0.3, 0.3))), 7, rnd()); }
+    for (let i = 5 + sc / 3 | 0; i > 0; i--) { const a = rnd() * TAU, r = rr(1.15, 1.9) * sc; put(rnd() * 4 | 0, x + cos(a) * r, y + rr(-0.9, 0.2) * sc, z + sin(a) * r, rr(0.3, hero ? 2.2 : 1.2), qRand(), 6, rnd(), rr(0.2, 0.9)); }
+  }
+  put(30, -10, 215 + 1, -10, 16, qAxis(1, 0, 0, 0.12), 7, 0.05); // the crown of the central island
+  // bare islands further out (clear of the hills: the land rises away from the sea)
+  for (let i = 0; i < 34; i++) { const a = rnd() * TAU, r = rr(215, 570); put(26 + (rnd() * 4 | 0), cos(a) * r, rr(70, 340), sin(a) * r, rr(10, 60), qMul(qAxis(0, 1, 0, rnd() * TAU), qAxis(1, 0, 0, rr(-0.3, 0.3))), 6, rnd(), rr(0.3, 1.4)); }
+  // asteroid belt in the plane across SKYAX through SKYC; the shader carries it around (c.w = angular speed)
+  {
+    const ax = SKYAX, e1 = [ax[1], -ax[0], 0], l1 = hypot(...e1); e1[0] /= l1; e1[1] /= l1;
+    const e2 = [ax[1] * e1[2] - ax[2] * e1[1], ax[2] * e1[0] - ax[0] * e1[2], ax[0] * e1[1] - ax[1] * e1[0]];
+    const ring = (mesh, r, h, a, sc, mat, w) => put(mesh, SKYC[0] + (e1[0] * cos(a) + e2[0] * sin(a)) * r + ax[0] * h, SKYC[1] + (e1[1] * cos(a) + e2[1] * sin(a)) * r + ax[1] * h, SKYC[2] + (e1[2] * cos(a) + e2[2] * sin(a)) * r + ax[2] * h, sc, qRand(), mat, rnd(), w);
+    for (let i = 2600 / THIN | 0; i > 0; i--) { const r = 250 + 200 * pow(rnd(), 0.8), u = rr(-1, 1), bigOne = rnd() < 0.03; ring(bigOne ? rnd() * 4 | 0 : 14 + (rnd() * 3 | 0), r, u * u * u * 40, rnd() * TAU, bigOne ? rr(7, 24) : 0.3 + 5.5 * pow(rnd(), 4), 8, 0.011 * pow(330 / r, 1.5)); }
+    for (let i = 0; i < 70; i++) ring(30, rr(70, 170), rr(-25, 25), rnd() * TAU, rr(2, 9), 9, rr(0.04, 0.09));
+    put(30, SKYC[0], SKYC[1] - 80, SKYC[2], 190, qAxis(0, 0, 1, -0.12), 7, 0.62, 0, 0.06);
+    put(30, SKYC[0], SKYC[1] - 70, SKYC[2], 120, qMul(qAxis(0, 1, 0, 2), qAxis(1, 0, 0, PI)), 7, 0.63, 0, 0.06);
+  }
+  const skyS = { data: [], ranges: [] };
+  for (const m in sky) { skyS.ranges.push([+m, skyS.data.length / 12, sky[m].length / 12]); for (const v of sky[m]) skyS.data.push(v); }
+  // sky rays (mantas) and wisps (the fish shader, glowing)
+  const smantas = [30, 62, -20, 75, 1, 0.05, 9, 0.3, -40, 165, 30, 115, 3, -0.04, 12, 0.6, 20, 262, 0, 160, 5, 0.035, 14, 0.8, 0, 430, 0, 270, 2, -0.03, 20, 0.2, 0, 720, 0, 215, 4, 0.03, 24, 0.5];
+  const sfish = [];
+  for (const s of [[40, 52, -30, 34, 260, 1], [-50, 88, 20, 44, 300, -1], [20, 132, 70, 40, 260, 1], [90, 172, -60, 52, 300, -1], [-10, 245, -10, 60, 380, 1], [-80, 196, -90, 46, 260, -1], [0, 330, 0, 120, 420, 1], [0, 20, -40, 60, 260, -1]]) { const ph = rnd(); for (let i = 0; i < s[4]; i++) sfish.push(s[0], s[1], s[2], s[3], rnd(), s[5] * 1.9 / s[3], 0.5, ph); }
+
   const sol = { data: [], ranges: [] }; let si = 0;
   for (let m = 0; m < 12; m++) { const a = solids[m] || []; sol.ranges.push([si, a.length / 12]); si += a.length / 12; for (let i = 0; i < a.length; i++) sol.data.push(a[i]); }
   const packC = (L) => {
@@ -387,11 +445,78 @@ function makeWorld(D, T, flyPts, POSES) {
     for (let c = 0; c < nCells; c++) { const a = L[c]; for (let i = 0; i < a.length; i += 12) { for (let j = 0; j < 12; j++) data[k++] = a[i + j]; lo[c] = min(lo[c], a[i + 1] - 3); hi[c] = max(hi[c], a[i + 1] + 3); } }
     return { data, n, start, lo, hi };
   };
-  return { gy, glints: new Float32Array(glints), chunks: chunks.map(packC), props: props.map(packC), big: pack(big), bigF: pack(big, 2, 1.5), small: pack(small), solids: { data: new Float32Array(sol.data), ranges: sol.ranges }, bubbles: new Float32Array(bubbles), volD, gm, fish: new Float32Array(fish), mantas: new Float32Array(mantas), snow };
+  return { gy, glints: new Float32Array(glints), chunks: chunks.map(packC), props: props.map(packC), big: pack(big), bigF: pack(big, 2, 1.5), small: pack(small), solids: { data: new Float32Array(sol.data), ranges: sol.ranges },
+    isl, cry, sky: { data: new Float32Array(skyS.data), ranges: skyS.ranges }, skyBig: pack(sbig), skySmall: pack(ssmall), skyGl: new Float32Array(sglints), skyMantas: new Float32Array(smantas), skyFish: new Float32Array(sfish), bubbles: new Float32Array(bubbles), volD, gm, fish: new Float32Array(fish), mantas: new Float32Array(mantas), snow };
 }
 const fract = (x) => x - floor(x);
 
+// the belt and the monolith turn around this axis through this point (also in W_SOLID)
+const SKYC = [0, 760, 0], SKYAX = [0.2095, 0.9713, 0.1124];
+
+// Height of the ground at a flat point of a planet: the same formula and integer hash as landP in LAND_FN
+// (shaders.js), which draws it. Read by the camera so it cannot fly into the ground.
+const lhash = (ix, iz, n, sd) => {
+  let h = (Math.imul(((ix % n) + n) % n, 374761393) + Math.imul(((iz % n) + n) % n, 668265263) + Math.imul(sd, 2246822519)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16;
+  return (h >>> 0) * 2.3283064e-10;
+};
+const pnoise = (px, pz, n, sd) => {
+  const qx = px * n, qz = pz * n, x = floor(qx), z = floor(qz), fx = qx - x, fz = qz - z, u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+  return mix(mix(lhash(x, z, n, sd), lhash(x + 1, z, n, sd), u), mix(lhash(x, z + 1, n, sd), lhash(x + 1, z + 1, n, sd), u), v);
+};
+const pfbm = (px, pz, n, oct, sd) => { let a = 0.5, s = 0; for (let i = 0; i < oct; i++) { s += a * pnoise(px, pz, n, sd + i); n *= 2; a *= 0.5; } return s / (1 - 2 * a); };
+const landP = (x, z, R, sd, amp, sea) => {
+  const px = x / (TAU * R), pz = z / (TAU * R), k = R / 8000, n = pfbm(px, pz, floor(46 * k + 0.5), 5, sd + 1), rg = 1 - abs(2 * pfbm(px, pz, floor(120 * k + 0.5), 4, sd + 9) - 1), r = hypot(x, z);
+  const h = ((n - sea) * 560 + rg * rg * 200 * sstep(0.46, 0.7, n)) * amp + (pfbm(px, pz, floor(1900 * k + 0.5), 3, sd + 17) - 0.5) * 16 * sstep(0.42, 0.52, n);
+  return mix(-30, mix(4, h, sstep(172, 950, r)), sstep(150, 170, r));
+};
+
 // ---------------------------------------------------------------- procedural meshes
+// floating island (about 1 unit in radius, top at y = 0): density grid -> surface nets. tops / unders list the
+// vertices that face up / down, for planting.
+function meshIsland(sd) {
+  const n = LV > 1 ? 52 : 80, vs = 3.2 / n, ny = round(2.75 / vs), o = -1.6, oy = -2.3, D = new Float32Array(n * ny * n);
+  for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
+    const X = o + x * vs, Z = o + z * vs, rn = hypot(X * [1, 1.75, 1.35, 1.2][sd], Z * [1, 1, 1.35, 0.95][sd]) / (0.72 + 0.95 * fbm(X * 0.8 + sd * 9, 1.5, Z * 0.8, 3));
+    const e = max(1 - rn * rn, 0), top = 0.16 * (fbm(X * 2 + sd * 5, 5, Z * 2, 3) - 0.5) * sqrt(e) + 0.05 * sstep(0.5, 0.9, e) + [0, 0.05, 0, 0.24][sd] * e * sstep(0.35, 0.75, fbm(X * 1.3 + 4, sd, Z * 1.3, 3));
+    const sp = fbm(X * 2.4 + sd * 3, 9, Z * 2.4, 3);
+    const dep = 0.16 * pow(e, 0.35) + [1.25, 0.5, 1.45, 0.8][sd] * pow(e, 1.7) * (0.35 + 1.2 * sp) + 0.75 * e * e * pow(fbm(X * 5 + sd, 3, Z * 5, 2), 2.5);
+    for (let y = 0; y < ny; y++) {
+      const Y = oy + y * vs, d = min(top - Y, Y + dep) - (rn > 1 ? 0.05 : 0);
+      D[x + n * (y + ny * z)] = x && z && y && x < n - 1 && z < n - 1 && y < ny - 1 ? d + (fbm(X * 4 + sd * 2, Y * 5, Z * 4, 3) - 0.5) * 0.2 * clamp((top - Y) * 5, 0.1, 1) : -1;
+    }
+  }
+  const sn = surfaceNets(D, n, ny, n), smp = sampler3(D, n, ny, n);
+  const vb = new ArrayBuffer(sn.nv * 16), f = new Float32Array(vb), s = new Int8Array(vb), tops = [], unders = [];
+  for (let k = 0; k < sn.nv; k++) {
+    const x = sn.pos[k * 3], y = sn.pos[k * 3 + 1], z = sn.pos[k * 3 + 2], e = 0.8;
+    let ax = smp(x - e, y, z) - smp(x + e, y, z), ay = smp(x, y - e, z) - smp(x, y + e, z), az = smp(x, y, z - e) - smp(x, y, z + e);
+    const l = hypot(ax, ay, az) || 1, X = o + x * vs, Y = oy + y * vs, Z = o + z * vs;
+    f[k * 4] = X; f[k * 4 + 1] = Y; f[k * 4 + 2] = Z;
+    s[k * 16 + 12] = round(ax / l * 127); s[k * 16 + 13] = round(ay / l * 127); s[k * 16 + 14] = round(az / l * 127); s[k * 16 + 15] = round(mix(0.4, 1, sstep(-1.1, 0, Y)) * 127);
+    if (ay / l > 0.8 && Y > -0.12) tops.push(X, Y, Z); else if (ay / l < -0.6 && Y < -0.25) unders.push(X, Y, Z);
+  }
+  return { vb, ib: new Uint32Array(sn.idx), nv: sn.nv, tops, unders };
+}
+// cluster of hexagonal crystals, 1 unit tall; aux = height along each crystal
+function meshCrystal() {
+  rseed(330);
+  const m = new Mesh();
+  const prism = (b, d, len, rad) => {
+    let s = abs(d[1]) < 0.9 ? [d[2], 0, -d[0]] : [1, 0, 0]; const sl = hypot(...s); s = s.map((v) => v / sl);
+    const u = [d[1] * s[2] - d[2] * s[1], d[2] * s[0] - d[0] * s[2], d[0] * s[1] - d[1] * s[0]];
+    const pt = (a, r, h) => [b[0] + (s[0] * cos(a) + u[0] * sin(a)) * r + d[0] * h, b[1] + (s[1] * cos(a) + u[1] * sin(a)) * r + d[1] * h, b[2] + (s[2] * cos(a) + u[2] * sin(a)) * r + d[2] * h];
+    const sh = len * rr(0.7, 0.86), tip = pt(0, 0, len);
+    for (let k = 0; k < 6; k++) {
+      const a0 = k / 6 * TAU, a1 = (k + 1) / 6 * TAU, A = pt(a0, rad, 0), B = pt(a1, rad, 0), C = pt(a1, rad * 0.86, sh), E = pt(a0, rad * 0.86, sh);
+      m.quad(m.v(...A, 0), m.v(...E, 0.8), m.v(...C, 0.8), m.v(...B, 0));
+      m.tri(m.v(...E, 0.8), m.v(...tip, 1), m.v(...C, 0.8));
+    }
+  };
+  prism([0, 0, 0], [0, 1, 0], 1, 0.13);
+  for (let i = 0; i < 9; i++) { const a = i / 9 * TAU + rr(-0.3, 0.3), t = rr(0.25, 0.95), l = hypot(sin(t), cos(t)); prism([cos(a) * 0.05, 0, sin(a) * 0.05], [cos(a) * sin(t) / l, cos(t) / l, sin(a) * sin(t) / l], rr(0.28, 0.72), rr(0.05, 0.1)); }
+  return m;
+}
 function meshChunk(sd, sub = 2, det = sub > 2) {
   if (LV > 1 && sub > 1) sub--; // Low: a quarter of the triangles
   rseed(100 + sd);

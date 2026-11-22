@@ -1,4 +1,7 @@
-Build a real-time fantasy underwater scene that runs in the browser. It only needs to look beautiful and let me fly a free camera through it.
+Build a real-time fantasy scene that runs in the browser and takes me from the bottom of the sea up into space, in one continuous world. It only needs to look beautiful and let me fly a free camera through it.
+
+START FROM
+- The supplied Abyssal Garden source (source/): a single-file WebGPU underwater scene with its own renderer. Keep the ocean as the place where the journey starts and build the rest of the world above it with the same engine. Keep the MIT licence and credit the original.
 
 PRIORITIES (in this order when they conflict)
 1. Visual quality
@@ -10,26 +13,29 @@ CONSTRAINTS
 - WebGPU rendered.
 - Everything procedural: no texture/model files. Deliverable is a single self-contained index.html. Report minified size.
 - Zero per-frame JS allocations (no GC stutter). Preallocate all buffers.
+- The ocean must look and run as it did before.
 
 TARGET
 - Windows 11 25H2, Chrome 157, RTX 5070 Ti, Ryzen 7800X3D, 180 Hz monitor
-- 2560×1440 at full resolution. GPU frame time ≤ 11 ms average, no frame > 16.7 ms during a scripted 60 s fly-through.
+- 2560×1440 at full resolution. GPU frame time ≤ 11 ms average, no frame > 16.7 ms during a scripted 90 s fly-through.
 
-SCENE
-- Dense, towering kelp columns with sparkling green/gold specks, swaying
-- Strong depth fog/absorption: cyan near the surface → deep blue in the distance
-- God rays, animated caustics, wavy surface visible from below
-- Rock canyons, arches and overhangs; floating boulders
-- Iridescent purple/pink foliage, magenta ground cover, barrel sponges, coral
-- Animated life: manta rays, fish schools, rising bubbles, drifting particles
-- Set pieces: a sunken ship hull, a stone whale-fluke sculpture
-- World: bounded, but the boundaries can't be visible from the starting area
+SCENE (three realms, one above the other, with no loading or cut between them)
+- Ocean (below the surface): the existing kelp world, unchanged
+- The crossing: I can swim up through the surface and out; the water runs off the lens, and from above the sea is dark, rippled and mirrors the sky
+- Sky (surface to ~350 m): thin luminous haze, pink at the horizon and blue overhead; floating islands with meadows on top, vines hanging underneath, glowing flowers, fireflies and crystal clusters; loose rocks drifting around them; sky rays and glowing wisps circling
+- Mist (~250 to 480 m): a band of glowing violet and teal cloud to fly through
+- Cosmos (above ~400 m): the air thins to black; a nebula, twinkling stars, a ringed gas giant with moons and a sun; an asteroid belt slowly turning around a giant crystal monolith with shards in orbit; aurora curtains; stardust
+- Deep space: the sky gets blacker the higher I am, and the black reveals thousands of blinking stars. There is no ceiling: beyond the home planet there is a ringed water world with moons close by, a sun, and other planets in orbit
+- Around the sea: no open water to the horizon. Land instead: shore, hills, mountains and other lakes, generated around me as I fly, never stored
+- A round planet: all of this is on a small sphere (about 8 km in radius). The horizon curves and drops as I climb, from space it is a ball with a day side and a night side and a glowing rim of air, and flying straight on brings me back to where I started
+- A universe to travel: every bright steady point in the sky is a sun I can fly to, with planets I can land on, each with its own ground, air, colours and a sea to dive into. Stars come in kinds I can hover over: suns, twin suns, red giants, white dwarfs with beams, supernova remnants. Systems are generated from where they are, never stored, and go on without end. My speed scales with how empty it is around me, so a neighbouring star is under a minute away. A label names what is ahead and how far
+- World: no visible edge anywhere I can reach
 
 CONTROLS
-WASD move, mouse look (pointer lock), Q/E up/down, Shift to accelerate
+WASD move, mouse look (pointer lock), Q/E up/down, Shift to accelerate. Speed grows with height so the ascent never drags. Number keys jump to fixed viewpoints: 1-6 in the ocean, 7-0 above it.
 
 VERIFICATION
-- Visual critic: a separate subagent that sees ONLY the your renders, never your code or reasoning. Give it 6 fixed camera poses, rendered at 2560×1440 in GPU-accelerated Chrome, plus a short recording of the fly-through to catch shimmer, aliasing, popping and banding. It returns prioritized, concrete defects. Iterate until it reports nothing above "minor".
+- Visual critic: a separate subagent that sees ONLY the your renders, never your code or reasoning. Give it 10 fixed camera poses (6 in the ocean, 4 above it), rendered at 2560×1440 in GPU-accelerated Chrome, plus a short recording of the fly-through, including the moment of crossing the surface, to catch shimmer, aliasing, popping and banding. It returns prioritized, concrete defects. Iterate until it reports nothing above "minor".
 - Performance: GPU timestamp queries plus a frame-time log from the scripted fly-through. Report average, 99th percentile and max.
 
 DONE WHEN: both verification gates pass. Deliver index.html, the bundle size, the perf report and the critic's final review.

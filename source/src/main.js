@@ -26,7 +26,7 @@ device.addEventListener('uncapturederror', (e) => console.error('GPU: ' + e.erro
 // out of memory or a GPU timeout: reload a level lower, or on Low say what happened
 device.lost.then((l) => {
   if (l.reason === 'destroyed') return; // the page is closing
-  if (LV < 2) { keep('abyssal', LV + 1); location.reload(); }
+  if (LV < 2) { keep('cosmos', LV + 1); location.reload(); }
   dead = body.className = 'l e'; $('s').textContent = 'The graphics device was lost. Reload the page to try again.';
 });
 const ctx = canvas.getContext('webgpu'), FMT = navigator.gpu.getPreferredCanvasFormat();
@@ -38,7 +38,7 @@ const buf = (data, usage) => { const b = device.createBuffer({ size: (data.byteL
 const tex = (w, h, format, usage, o = {}) => device.createTexture({ size: [w, h, o.d || 1], format, usage, mipLevelCount: o.mips || 1, sampleCount: o.samples || 1, dimension: o.d ? '3d' : '2d' });
 
 // ---------------------------------------------------------------- static resources
-const sRep = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: LV > 1 ? 1 : 8 });
+const sRep = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: LV > 1 ? 1 : 8 });
 const sClamp = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
 const sCmp = device.createSampler({ compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' });
 const tShadow = tex(SHADOW, SHADOW, DEPTH, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
@@ -47,9 +47,25 @@ const tWater = tex(WATER, WATER, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING,
 const tDetail = tex(1024, 1024, 'rgba8unorm', TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING, { mips: 11 });
 const tVol = tex(NX / 2, NY / 2, 'rg8unorm', TU.TEXTURE_BINDING | TU.COPY_DST, { d: NZ / 2 });
 const tMap = tex(512, 512, 'rgba8unorm', TU.TEXTURE_BINDING | TU.COPY_DST);
+// tileable 3D noise for the mist: three octaves of value noise on a wrapping lattice
+const tNoise = tex(64, 64, 'r8unorm', TU.TEXTURE_BINDING | TU.COPY_DST, { d: 64 });
+{
+  const d = new Uint8Array(64 ** 3), lat = (x, y, z, p) => ihash(x % p, y % p, z % p + p * 31), sm = (t) => t * t * (3 - 2 * t);
+  for (let z = 0, i = 0; z < 64; z++) for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++, i++) {
+    let s = 0;
+    for (let p = 4, a = 0.57; p <= 16; p *= 2, a *= 0.5) {
+      const fx = x * p / 64, fy = y * p / 64, fz = z * p / 64, ix = fx | 0, iy = fy | 0, iz = fz | 0, u = sm(fx - ix), v = sm(fy - iy), w = sm(fz - iz);
+      s += a * mix(mix(mix(lat(ix, iy, iz, p), lat(ix + 1, iy, iz, p), u), mix(lat(ix, iy + 1, iz, p), lat(ix + 1, iy + 1, iz, p), u), v),
+        mix(mix(lat(ix, iy, iz + 1, p), lat(ix + 1, iy, iz + 1, p), u), mix(lat(ix, iy + 1, iz + 1, p), lat(ix + 1, iy + 1, iz + 1, p), u), v), w);
+    }
+    d[i] = s * 255;
+  }
+  Q.writeTexture({ texture: tNoise }, d, { bytesPerRow: 64, rowsPerImage: 64 }, [64, 64, 64]);
+}
+const NEB = LV > 1 ? 384 : 1024, tNeb = device.createTexture({ size: [NEB, NEB, 6], format: HDR, usage: TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING });
 
-const UB = new Float32Array(60), UBS = new Float32Array(60);
-const ubo = device.createBuffer({ size: 240, usage: BU.UNIFORM | BU.COPY_DST }), uboS = device.createBuffer({ size: 240, usage: BU.UNIFORM | BU.COPY_DST });
+const UB = new Float32Array(476), UBS = new Float32Array(476);
+const ubo = device.createBuffer({ size: 1904, usage: BU.UNIFORM | BU.COPY_DST }), uboS = device.createBuffer({ size: 1904, usage: BU.UNIFORM | BU.COPY_DST });
 const WT = new Float32Array(4), uboW = device.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
 
 const VF = SS.VERTEX | SS.FRAGMENT;
@@ -58,11 +74,12 @@ const bgl0 = device.createBindGroupLayout({ entries: [
   { binding: 1, visibility: VF, sampler: {} }, { binding: 2, visibility: VF, sampler: {} }, { binding: 3, visibility: VF, sampler: { type: 'comparison' } },
   { binding: 4, visibility: VF, texture: { sampleType: 'depth' } },
   { binding: 5, visibility: VF, texture: {} }, { binding: 6, visibility: VF, texture: {} },
-  { binding: 7, visibility: VF, texture: { viewDimension: '3d' } }, { binding: 8, visibility: VF, texture: {} }] });
+  { binding: 7, visibility: VF, texture: { viewDimension: '3d' } }, { binding: 8, visibility: VF, texture: {} },
+  { binding: 9, visibility: VF, texture: { viewDimension: 'cube' } }] });
 const mkBG0 = (u, sh) => device.createBindGroup({ layout: bgl0, entries: [
   { binding: 0, resource: { buffer: u } }, { binding: 1, resource: sRep }, { binding: 2, resource: sClamp }, { binding: 3, resource: sCmp },
   { binding: 4, resource: sh.createView() }, { binding: 5, resource: tWater.createView() }, { binding: 6, resource: tDetail.createView() },
-  { binding: 7, resource: tVol.createView() }, { binding: 8, resource: tMap.createView() }] });
+  { binding: 7, resource: tVol.createView() }, { binding: 8, resource: tMap.createView() }, { binding: 9, resource: tNeb.createView({ dimension: 'cube' }) }] });
 const bg0 = mkBG0(ubo, tShadow), bg0s = mkBG0(uboS, tDummy);
 const pl0 = device.createPipelineLayout({ bindGroupLayouts: [bgl0] });
 
@@ -95,7 +112,18 @@ const shadowPipe = (m, vsE, buffers, o = {}) => device.createRenderPipeline({ la
   depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 1.5 } });
 
 await say('Compiling shaders…', 0.05, 300);
-const mSolid = mod(W_SOLID), mLeaf = mod(W_LEAF), mAnim = mod(W_ANIM), mSurf = mod(W_SURF), mSpr = mod(W_SPR);
+const mSolid = mod(W_SOLID), mLeaf = mod(W_LEAF), mAnim = mod(W_ANIM), mSurf = mod(W_SURF()), mSpr = mod(W_SPR), mLand = mod(W_LAND());
+const pLand = scenePipe(mLand, 'vs', 'fs', []);
+// index buffer of the land grids (65 x 65 vertices): the whole grid, then four rings whose hole (32 x 32 cells) is
+// shifted by 0 or 1 cell in x and in z, to sit exactly over the finer grid inside wherever that one has snapped to
+const LANDN = 64 * 64 * 6, LANDR = (64 * 64 - 32 * 32) * 6, ibLand = (() => {
+  const a = new Uint32Array(LANDN + 4 * LANDR); let n = 0;
+  for (let v = -1; v < 4; v++) for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) {
+    if (v >= 0 && i >= 16 + (v & 1) && i < 48 + (v & 1) && j >= 16 + (v >> 1) && j < 48 + (v >> 1)) continue;
+    const k = i + 65 * j; a[n++] = k; a[n++] = k + 65; a[n++] = k + 1; a[n++] = k + 1; a[n++] = k + 65; a[n++] = k + 66;
+  }
+  return buf(a, BU.INDEX);
+})();
 const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back' });
 const pSolid = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid]);
 const pLeaf = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 9 } });
@@ -108,6 +136,10 @@ const pSurf = scenePipe(mSurf, 'vs', 'fs', [], { strip: true }), pBack = scenePi
 const pBub = scenePipe(mSpr, 'vsBub', 'fsBub', [ibBub], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
 const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
 const pSnow = scenePipe(mSpr, 'vsSnow', 'fsSnow', [ibSnow], { strip: true, blend: ADD });
+const pAur = scenePipe(mSpr, 'vsAur', 'fsAur', [], { strip: true, blend: ADD });
+// leaves of the sky islands are seen from much further off
+const pLeafA = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 9, FAR: 420 } }), pLeafB = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 5, FAR: 420 } });
+const pLeafC = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3, FAR: 420 } }), pLeafG = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3, FAR: 170 } });
 const pGl = scenePipe(mLeaf, 'vsGl', 'fsGl', [ibBub], { strip: true, blend: ADD, constants: { ROWS: 7 } });
 const pSolidSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid]), pTerrSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid], { cull: 'front' });
 const pLeafSh = shadowPipe(mLeaf, 'vs', [ibLeaf], { strip: true, constants: { ROWS: 3 } });
@@ -136,15 +168,15 @@ const SUN = (() => { const v = [0.27, 1, -0.24], l = hypot(...v); return v.map((
   m[3] = 0; m[7] = 0; m[11] = 0; m[15] = 1;
   for (let i = 0; i < 16; i++) { UBS[16 + i] = m[i]; UB[16 + i] = m[i]; }
   for (let i = 0; i < 3; i++) { UB[48 + i] = UBS[48 + i] = SUN[i]; }
-  UBS[32] = 0; UBS[33] = -20; UBS[34] = 0; UBS[35] = 0; UBS[58] = 1;
+  UBS[32] = 0; UBS[33] = -20; UBS[34] = 0; UBS[35] = 0; UBS[58] = 1; UBS[76] = 8000; UBS[84] = UBS[85] = UBS[86] = 1;
   Q.writeBuffer(uboS, 0, UBS);
 }
 
 // ---------------------------------------------------------------- world generation
 await say('Sculpting the seabed…', 0.25, 1200);
 // marks a load in progress (quality.js); leaving the page before it ends is not a crash
-keep('abyssalLoad', 1);
-addEventListener('pagehide', () => keep('abyssalLoad', ''));
+keep('cosmosLoad', 1);
+addEventListener('pagehide', () => keep('cosmosLoad', ''));
 let D;
 {
   const prims = primBuffer();
@@ -193,7 +225,7 @@ let CG = new Int8Array(64 * 65534);
 await say('Carving canyons…', 0.32, 400);
 const T = buildTerrain(D);
 
-// preset viewpoints (position, look-at), keys 1-6; the world generator dresses the scene around them
+// preset viewpoints in the water (position, look-at), keys 1-6; the world generator dresses the scene around them
 const POSES = [
   [10, 1.3, 7, -9, -31, -10],
   [50, 1.3, 34, 58, -23, 8],
@@ -202,7 +234,12 @@ const POSES = [
   [10, 1.2, -62, 6, -22, -90],
   [3, 1.6, 62, 1, -28, 100],
 ];
-// 60 s camera path (position + look-at, Catmull-Rom): the world generator keeps it clear, dev.js flies along it
+// viewpoints above the water, keys 7-0 (absolute heights): the first island, among the islands, the belt, from space
+// (the last one is given in space, see space.js: a view of the water world)
+const SKYPOSES = [[0, 7, -78, 42, 44, -28], [60, 150, 160, -10, 190, -10], [330, 700, 330, 0, 760, 0], [9000, 24000, -8000, 16000, 26000, -14000, 1]];
+// 90 s camera path (position + look-at, Catmull-Rom): through the kelp and past the wreck, out through the surface, up
+// between the islands, through the mist and the belt to the monolith, and out to where the giant fills the view.
+// The world generator keeps the part in the water clear, dev.js flies along it.
 const FLY = new Float32Array([
   10, -42.2, 7, -9, -31, -10,
   7.5, -41.8, 5.5, -10, -31, -12,
@@ -215,26 +252,30 @@ const FLY = new Float32Array([
   50, -30, -44, 10, -26, -80,
   30, -30, -70, 4, -28, -90,
   12, -38.5, -62, 6, -27, -90,
-  -4, -36.5, -70, 0, -14, -100,
-  -16, -37, -84, 0, -22, -108,
-  -29, -38, -90, -44, -34, -60,
-  -41, -38, -70, -56, -34, -40,
-  -53, -38, -50, -60, -34, -20,
-  -58, -38, -28, -60, -32, 0,
-  -57, -38, -10, -60, -30, 16,
-  -60, -38, 10, -50, -36, 40,
-  -52, -37, 36, -20, -35, 44,
-  -22, -38, 43, 4, -38, 52,
-  -6, -39.2, 44.5, 4, -37, 70,
-  3, -40.6, 53, 3, -35, 84,
-  3, -41.5, 62, 1, -30, 100,
-  4, -39, 76, 3, -22, 100,
+  5, -30, -66, 12, 0, -52,
+  8, -14, -63, 30, 40, -40,
+  12, 3, -60, 42, 46, -28,
+  16, 26, -64, 42, 46, -28,
+  30, 62, -72, -10, 200, -10,
+  72, 112, -18, -10, 215, -10,
+  62, 172, 54, -10, 215, -10,
+  0, 236, 52, -10, 219, -10,
+  -52, 252, 0, 0, 330, 0,
+  -40, 330, -80, 60, 420, 40,
+  60, 420, -120, 0, 700, 0,
+  220, 540, -60, 0, 760, 0,
+  330, 700, 120, 0, 760, 0,
+  200, 800, 330, 0, 760, 0,
+  -80, 900, 330, 0, 760, 0,
+  -300, 1050, 250, 16000, 26000, -14000,
+  -380, 1180, 200, 16000, 26000, -14000,
 ]);
-const FLYN = FLY.length / 6, FLYT = 60, LUTN = 1024, flyLUT = new Float32Array(LUTN + 1);
+const FLYN = FLY.length / 6, FLYT = 90, LUTN = 1024, flyLUT = new Float32Array(LUTN + 1);
 const flyPts = [];
 // per-frame float state lives in one preallocated array, so the frame loop allocates no heap numbers
 const F = new Float64Array(32), P6 = new Float64Array(6);
-const CX = 0, CY = 1, CZ = 2, YAW = 3, PIT = 4, FX = 5, FY = 6, FZ = 7, RX = 8, RZ = 9, UX = 10, UY = 11, UZ = 12, VX = 13, VY = 14, VZ = 15, TIME = 16, FLT = 17, LAST = 18, GPU = 19, HUDT = 20, SPL = 21, MX = 22, MY = 23, MZ = 24;
+const CX = 0, CY = 1, CZ = 2, YAW = 3, PIT = 4, FX = 5, FY = 6, FZ = 7, RX = 8, RZ = 9, UX = 10, UY = 11, UZ = 12, VX = 13, VY = 14, VZ = 15, TIME = 16, FLT = 17, LAST = 18, GPU = 19, HUDT = 20, SPL = 21, MX = 22, MY = 23, MZ = 24, WET = 25, NEARB = 26, ROLL = 27;
+F[NEARB] = 1e9; fillSystem(0, 0, 0);
 // aim the camera from P6 = position + look-at point
 function aim() {
   const dx = P6[3] - P6[0], dy = P6[4] - P6[1], dz = P6[5] - P6[2];
@@ -242,6 +283,8 @@ function aim() {
   F[YAW] = atan2(dx, -dz); F[PIT] = atan2(dy, sqrt(dx * dx + dz * dz));
 }
 const lookAt = (x, y, z, tx, ty, tz) => { P6[0] = x; P6[1] = y; P6[2] = z; P6[3] = tx; P6[4] = ty; P6[5] = tz; aim(); };
+// viewpoints are on the home planet; one with a seventh number is a place in space
+const pose = (p) => { if (p[6]) placeU(p[0], p[1], p[2], p[3], p[4], p[5]); else { if (sysX || sysY || sysZ) fillSystem(0, 0, 0); bound = 1; F[ROLL] = 0; lookAt(p[0], p[1], p[2], p[3], p[4], p[5]); } };
 // camera spline (Catmull-Rom over position + look-at) at parameter F[SPL]
 function flyRaw() {
   const s = F[SPL]; let i = floor(s) | 0; if (i > FLYN - 2) i = FLYN - 2;
@@ -252,9 +295,10 @@ function flyRaw() {
   }
   aim();
 }
-{ // arc-length table: flyLUT[k] = spline parameter at fraction k/LUTN of the total path length
+{ // arc-length table: flyLUT[k] = spline parameter at fraction k/LUTN of the way (a metre counts for less the higher
+  // it is, so the flight speeds up as the world opens out)
   const M = 4096, len = new Float32Array(M + 1); let px = 0, py = 0, pz = 0;
-  for (let k = 0; k <= M; k++) { F[SPL] = k / M * (FLYN - 1); flyRaw(); if (k) len[k] = len[k - 1] + hypot(F[CX] - px, F[CY] - py, F[CZ] - pz); px = F[CX]; py = F[CY]; pz = F[CZ]; }
+  for (let k = 0; k <= M; k++) { F[SPL] = k / M * (FLYN - 1); flyRaw(); if (k) len[k] = len[k - 1] + hypot(F[CX] - px, F[CY] - py, F[CZ] - pz) / (1 + clamp(F[CY], 0, 400) / 45); px = F[CX]; py = F[CY]; pz = F[CZ]; }
   for (let k = 0, j = 0; k <= LUTN; k++) { const d = k / LUTN * len[M]; while (j < M - 1 && len[j + 1] < d) j++; flyLUT[k] = (j + (d - len[j]) / max(len[j + 1] - len[j], 1e-6)) / M * (FLYN - 1); }
 }
 // camera on the scripted path at time F[FLT]
@@ -266,9 +310,10 @@ function flyAt() {
 for (let t = 0; t <= FLYT; t += 0.1) { F[FLT] = t; flyAt(); flyPts.push([F[CX], F[CY], F[CZ]]); }
 for (const p of POSES) flyPts.push([p[0], -40, p[2]]);
 
-await say('Growing kelp…', 0.73, 2500);
+await say('Growing kelp, raising islands…', 0.73, 2500);
 const Wd = makeWorld(D, T, flyPts, POSES);
 for (const p of POSES) p[1] += Wd.gy(p[0], p[2]);
+POSES.push(...SKYPOSES);
 D = Wd.gy = T.smp = null; // with gy goes the generator's working memory (about 200 MB)
 
 await say('Building set pieces…', 0.94, 1200);
@@ -281,6 +326,7 @@ const meshes = [meshChunk(1, 3), meshChunk(7, 3), meshChunk(13, 3), meshChunk(22
   meshCoral(0), meshCoral(1), meshTubes()].map((m) => m.build());
 meshes.push(meshFluke(), meshShip().build(), meshManta().build(), meshFish().build(),
   meshChunk(3).build(), meshChunk(11).build(), meshChunk(29).build(), meshChunk(5, 3).build(), meshChunk(17, 3).build(), meshChunk(41, 3).build(), meshChunk(9, 1).build(), meshCoral(0, 1).build(), meshCoral(1, 1).build(), meshChunk(5, 2, 1).build(), meshChunk(17, 2, 1).build(), meshChunk(41, 2, 1).build());
+meshes.push(...Wd.isl, Wd.cry); // 26-29, 30
 let nV = 0, nI = 0;
 for (const m of meshes) { m.v0 = nV; m.i0 = nI; nV += m.nv; nI += m.ib.length; }
 const allV = new Uint8Array(nV * 16), allI = new Uint32Array(nI);
@@ -294,12 +340,22 @@ const ibChunk = Wd.chunks.map((c) => buf(c.data, BU.VERTEX)), ibProp = Wd.props.
 const ibBig = buf(new Uint8Array(Wd.big.buf), BU.VERTEX), ibBigF = buf(new Uint8Array(Wd.bigF.buf), BU.VERTEX), ibSmall = buf(new Uint8Array(Wd.small.buf), BU.VERTEX);
 const ibFish = buf(Wd.fish, BU.VERTEX), ibManta = buf(Wd.mantas, BU.VERTEX), ibBubbles = buf(Wd.bubbles, BU.VERTEX), ibSnowB = buf(Wd.snow, BU.VERTEX);
 const ibGl = buf(Wd.glints, BU.VERTEX), nGl = Wd.glints.length / 8;
+const ibSky = buf(Wd.sky.data, BU.VERTEX), ibSkyBig = buf(new Uint8Array(Wd.skyBig.buf), BU.VERTEX), ibSkySmall = buf(new Uint8Array(Wd.skySmall.buf), BU.VERTEX);
+const ibSkyGl = buf(Wd.skyGl, BU.VERTEX), nSkyGl = Wd.skyGl.length / 8, ibSkyManta = buf(Wd.skyMantas, BU.VERTEX), nSkyManta = Wd.skyMantas.length / 8, ibSkyFish = buf(Wd.skyFish, BU.VERTEX), nSkyFish = Wd.skyFish.length / 8;
 const nFish = Wd.fish.length / 8, nManta = Wd.mantas.length / 8, nBub = Wd.bubbles.length / 8, nSnow = Wd.snow.length / 4;
 const MANTA = meshes[12], FISH = meshes[13];
 Q.writeTexture({ texture: tVol }, Wd.volD, { bytesPerRow: NX, rowsPerImage: NY / 2 }, [NX / 2, NY / 2, NZ / 2]);
 Q.writeTexture({ texture: tMap }, Wd.gm, { bytesPerRow: 2048 }, [512, 512]);
 
-// ---------------------------------------------------------------- one-time bakes: detail texture, shadow map
+// ---------------------------------------------------------------- one-time bakes: nebula cube, detail texture, shadow map
+{
+  const m = mod(W_NEB), p = device.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format: HDR }] } });
+  for (let f = 0; f < 6; f++) {
+    const e = device.createCommandEncoder(), r = e.beginRenderPass({ colorAttachments: [colorAtt(tNeb.createView({ dimension: '2d', baseArrayLayer: f, arrayLayerCount: 1 }), true)] });
+    r.setPipeline(p); r.setBindGroup(0, device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: buf(new Float32Array([f, NEB, 0, 0]), BU.UNIFORM) } }] })); r.draw(3); r.end();
+    Q.submit([e.finish()]);
+  }
+}
 {
   const m = mod(W_DETAIL), p = device.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] } });
   const e = device.createCommandEncoder();
@@ -324,8 +380,8 @@ Q.writeTexture({ texture: tMap }, Wd.gm, { bytesPerRow: 2048 }, [512, 512]);
   Q.submit([e.finish()]);
 }
 // the GPU has its own copies now: let go of the generator's (about 300 MB)
-for (const o of [Wd.big, Wd.bigF, Wd.small, ...Wd.chunks, ...Wd.props]) o.buf = o.data = 0;
-Wd.glints = Wd.volD = Wd.gm = T.vb = T.ib = T.wp = T.wn = 0;
+for (const o of [Wd.big, Wd.bigF, Wd.small, Wd.skyBig, Wd.skySmall, Wd.sky, ...Wd.chunks, ...Wd.props]) o.buf = o.data = 0;
+Wd.glints = Wd.volD = Wd.gm = Wd.isl = Wd.cry = Wd.skyGl = T.vb = T.ib = T.wp = T.wn = 0;
 
 // ---------------------------------------------------------------- render targets (rebuilt on resize)
 // The scene is drawn at `pix` pixels and scaled up to the window. frame() tunes it and the draw distance scale `det`
@@ -357,7 +413,7 @@ function resize() {
   bgBlur = device.createBindGroup({ layout: pRB.getBindGroupLayout(0), entries: [{ binding: 0, resource: vRay }] });
   passPost = { colorAttachments: [{ view: null, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] };
   bgRays = device.createBindGroup({ layout: pRays.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubo } }, { binding: 1, resource: sRep }, { binding: 2, resource: sCmp },
-    { binding: 3, resource: tShadow.createView() }, { binding: 4, resource: tWater.createView() }, { binding: 5, resource: vDp }, { binding: 6, resource: tVol.createView() }, { binding: 7, resource: sClamp }] });
+    { binding: 3, resource: tShadow.createView() }, { binding: 4, resource: tWater.createView() }, { binding: 5, resource: vDp }, { binding: 6, resource: tVol.createView() }, { binding: 7, resource: sClamp }, { binding: 8, resource: tNoise.createView() }] });
   bgPost = device.createBindGroup({ layout: pPost.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubo } }, { binding: 1, resource: sClamp }, { binding: 2, resource: vRes },
     { binding: 3, resource: vRay2 }, { binding: 4, resource: vBl[0] }, { binding: 5, resource: vDp }] });
   bloomPass = []; bloomBG = [];
@@ -429,18 +485,24 @@ function render() {
   const ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
   F[FX] = fx; F[FY] = fy; F[FZ] = fz; F[RX] = rx; F[RZ] = rz; F[UX] = ux; F[UY] = uy; F[UZ] = uz;
   const asp = W / H, sx = 1 / (TANH * asp), sy = 1 / TANH, m = UB;
-  m[0] = rx * sx; m[4] = 0; m[8] = rz * sx; m[12] = -(rx * cx + rz * cz) * sx;
-  m[1] = ux * sy; m[5] = uy * sy; m[9] = uz * sy; m[13] = -(ux * cx + uy * cy + uz * cz) * sy;
+  // (after a hand-over to another planet the view is rolled, see space.js; here the right and up vectors turn with it)
+  const cr = cos(F[ROLL]), sr = sin(F[ROLL]), Rx = rx * cr + ux * sr, Ry = uy * sr, Rz = rz * cr + uz * sr, Ux = ux * cr - rx * sr, Uy = uy * cr, Uz = uz * cr - rz * sr;
+  m[0] = Rx * sx; m[4] = Ry * sx; m[8] = Rz * sx; m[12] = -(Rx * cx + Ry * cy + Rz * cz) * sx;
+  m[1] = Ux * sy; m[5] = Uy * sy; m[9] = Uz * sy; m[13] = -(Ux * cx + Uy * cy + Uz * cz) * sy;
   m[2] = 0; m[6] = 0; m[10] = 0; m[14] = NEAR;
   m[3] = fx; m[7] = fy; m[11] = fz; m[15] = -(fx * cx + fy * cy + fz * cz);
   m[32] = cx; m[33] = cy; m[34] = cz; m[35] = F[TIME];
-  m[36] = rx; m[37] = 0; m[38] = rz; m[39] = TANH * asp;
-  m[40] = ux; m[41] = uy; m[42] = uz; m[43] = TANH;
+  m[36] = Rx; m[37] = Ry; m[38] = Rz; m[39] = TANH * asp;
+  m[40] = Ux; m[41] = Uy; m[42] = Uz; m[43] = TANH;
   m[44] = fx; m[45] = fy; m[46] = fz; m[47] = NEAR;
-  const zx = cx - PURPLE[0], zz = cz - PURPLE[1]; let zt = (44 - sqrt(zx * zx + zz * zz)) / 18; zt = zt < 0 ? 0 : zt > 1 ? 1 : zt;
-  m[51] = zt * zt * (3 - 2 * zt);
   let ek = (-cy - 8) / 26; ek = ek < 0 ? 0 : ek > 1 ? 1 : ek;
-  m[56] = EXPO * (0.6 + 0.4 * ek); m[57] = RAYS; m[58] = det;
+  // above the water the exposure opens up as the air thins
+  let ea = (cy - 150) / 450; ea = ea < 0 ? 0 : ea > 1 ? 1 : ea;
+  m[56] = EXPO * (0.6 + 0.4 * ek + 0.3 * ea); m[57] = RAYS; m[58] = det; m[59] = F[WET];
+  spaceUniforms(m);
+  // sea: the camera is in a sea (every planet has one where its map begins); home: on the home planet, low enough for
+  // its islands, belt and aurora to be worth drawing; ground: low enough for the land grids
+  const sea = cy < 0.5, home = m[89] > 0 && cy < 30000, ground = cy < 2.5 * m[76];
   Q.writeBuffer(ubo, 0, UB);
   WT[0] = F[TIME]; Q.writeBuffer(uboW, 0, WT);
 
@@ -459,6 +521,7 @@ function render() {
   r.setPipeline(pTerrain); r.setVertexBuffer(0, vbTerrain); r.setVertexBuffer(1, ibSolids); r.setIndexBuffer(ibTerrain, 'uint32');
   drawCells(r, T.start, T.lo, T.hi, 1.5, 1, 0, 0, 240);
   r.setPipeline(pSolid); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
+  if (sea) {
   for (let i = 0; i < 12; i++) { const g = Wd.solids.ranges[i]; if (g[1]) r.drawIndexed(meshes[i].ib.length, g[1], meshes[i].i0, meshes[i].v0, g[0]); }
   for (let i = 0; i < NCHUNK; i++) {
     const c = Wd.chunks[i], big = i > 2 && i < 6; r.setVertexBuffer(1, ibChunk[i]);
@@ -477,11 +540,36 @@ function render() {
   r.setPipeline(pLeaf5); drawCells(r, Wd.big.start, Wd.big.lo, Wd.big.hi, 5, false, 10, 24, 58);
   r.setPipeline(pLeafF); r.setVertexBuffer(0, ibBigF); drawCells(r, Wd.bigF.start, Wd.bigF.lo, Wd.bigF.hi, 5, false, 6, 58, 150);
   r.setPipeline(pLeafS); r.setVertexBuffer(0, ibSmall); drawCells(r, Wd.small.start, Wd.small.lo, Wd.small.hi, 1.5, false, 6, 0, 70);
-  r.setPipeline(pSurf); r.draw(4);
+  } else if (home) {
+    // above the water: islands, crystals and the belt, their plants, sky rays and wisps
+    r.setVertexBuffer(1, ibSky);
+    for (let i = 0; i < Wd.sky.ranges.length; i++) { const g = Wd.sky.ranges[i], ms = meshes[g[0]]; r.drawIndexed(ms.ib.length, g[2], ms.i0, ms.v0, g[1]); }
+    r.setPipeline(pManta); r.setVertexBuffer(1, ibSkyManta); r.drawIndexed(MANTA.ib.length, nSkyManta, MANTA.i0, MANTA.v0, 0);
+    r.setPipeline(pFish); r.setVertexBuffer(1, ibSkyFish); r.drawIndexed(FISH.ib.length, nSkyFish, FISH.i0, FISH.v0, 0);
+    const b = Wd.skyBig, s = Wd.skySmall;
+    r.setPipeline(pLeafA); r.setVertexBuffer(0, ibSkyBig); drawCells(r, b.start, b.lo, b.hi, 5, false, 18, 0, 34);
+    r.setPipeline(pLeafB); drawCells(r, b.start, b.lo, b.hi, 5, false, 10, 34, 100);
+    r.setPipeline(pLeafC); drawCells(r, b.start, b.lo, b.hi, 5, false, 6, 100, 440);
+    r.setPipeline(pLeafG); r.setVertexBuffer(0, ibSkySmall); drawCells(r, s.start, s.lo, s.hi, 1.5, false, 6, 0, 180);
+  }
+  if (sea) { r.setPipeline(pSurf); r.draw(4); } else if (ground) {
+    // the land: the finest grid whole, then each coarser ring with its hole over the grid inside it
+    r.setPipeline(pLand); r.setIndexBuffer(ibLand, 'uint32'); r.drawIndexed(LANDN, 1, 0, 0, 0);
+    for (let k = 1, s = 4; k < 9; k++, s *= 2) {
+      const v = (floor(m[32] / s) & 1) + 2 * (floor(m[34] / s) & 1);
+      r.drawIndexed(LANDR, 1, LANDN + v * LANDR, 0, k);
+    }
+  }
   r.setPipeline(pBack); r.draw(4);
-  r.setPipeline(pBub); r.setVertexBuffer(0, ibBubbles); r.draw(4, nBub);
-  r.setPipeline(pGl); r.setVertexBuffer(0, ibGl); r.draw(4, nGl);
-  r.setPipeline(pSnow); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow);
+  if (!sea && home) {
+    r.setPipeline(pGl); r.setVertexBuffer(0, ibSkyGl); r.draw(4, nSkyGl);
+    r.setPipeline(pAur); r.draw(402, 3);
+  }
+  if (sea) {
+    r.setPipeline(pBub); r.setVertexBuffer(0, ibBubbles); r.draw(4, nBub);
+    r.setPipeline(pGl); r.setVertexBuffer(0, ibGl); r.draw(4, nGl);
+  }
+  if (cy < 20000) { r.setPipeline(pSnow); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow); }
   r.end();
   // light shafts
   r = e.beginRenderPass(passRays); r.setPipeline(pRays); r.setBindGroup(0, bgRays); r.draw(3); r.end();
@@ -531,7 +619,7 @@ function collide() {
 function frame(now) {
   requestAnimationFrame(frame);
   const dtr = now - F[LAST]; F[LAST] = now;
-  let dt = dtr / 1000; if (dt > 0.1) dt = 0.1;
+  let dt = dtr / 1000; if (dt > 0.1) dt = 0.1; else if (!(dt > 0)) dt = 0;
   // Dynamic resolution for 60 fps: every second (0.4 s behind the menu) scale the load by k
   if (dtr < 1e3 && (dynT += dtr) > 0 && (dynN++, dynT > (menu ? 400 : 1000))) {
     const a = dynT / dynN, g = dynGN ? dynG / dynGN : 0; let k = 1;
@@ -547,7 +635,7 @@ function frame(now) {
       const end = k < 1 ? (det > DETMIN ? mid : PIXMIN) : det < 1 ? mid : top;
       pix *= k; if (k < 1 ? pix < end : pix > end) pix = end;
     } else { det *= sqrt(k); det = det < DETMIN ? DETMIN : det > 1 ? 1 : det; }
-    if (was !== pix + det) keep('abyssal', [LV, pix < top ? pix | 0 : '', det]); // nothing kept at full resolution
+    if (was !== pix + det) keep('cosmos', [LV, pix < top ? pix | 0 : '', det]); // nothing kept at full resolution
     dynN = dynT = dynG = dynGN = 0; resize();
   }
   F[TIME] += dt;
@@ -562,14 +650,43 @@ function frame(now) {
     const kq = 1 - exp(-dt * 30); lkx += mdx * 0.0022; lky += mdy * 0.0022; mdx = 0; mdy = 0;
     const ax = lkx * kq, ay = lky * kq; lkx -= ax; lky -= ay; l2x += ax; l2y += ay;
     const dyw = l2x * kq, dpt = l2y * kq; l2x -= dyw; l2y -= dpt;
-    const yaw = F[YAW] + dyw; let pitch = F[PIT] - dpt; pitch = pitch < -1.55 ? -1.55 : pitch > 1.55 ? 1.55 : pitch;
-    const sp = ks || tN > 1 ? 26 : 7, k = 1 - exp(-dt * 4.5), mf = tId >= 0 ? 0.7 : kf - kb, mr = kr - kl, mu = ku - kd, cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
-    const vx = F[VX] + ((sy * cp * mf + cw * mr) * sp - F[VX]) * k, vy = F[VY] + ((sin(pitch) * mf + mu) * sp - F[VY]) * k, vz = F[VZ] + ((-cw * cp * mf + sy * mr) * sp - F[VZ]) * k;
-    let x = F[CX] + vx * dt, y = F[CY] + vy * dt, z = F[CZ] + vz * dt;
-    const rad = sqrt(x * x + z * z); if (rad > 150) { x *= 150 / rad; z *= 150 / rad; }
-    y = y < -52 ? -52 : y > -1.2 ? -1.2 : y;
+    // the bodies move, and the camera may pass to another system or planet (space.js); nb: how far the nearest surface is
+    const nb = universe(F[TIME]), Rb = RB(), PERb = TAU * Rb;
+    F[NEARB] = nb; F[ROLL] *= exp(-dt * 2.2);
+    let yaw = F[YAW] + dyw, pitch = F[PIT] - dpt; pitch = pitch < -1.55 ? -1.55 : pitch > 1.55 ? 1.55 : pitch;
+    // The higher, the faster: 7 / 26 m/s in the water, six times that above the islands. From 1.4 km up the speed is set
+    // by how far the nearest surface is, and grows a little faster than that distance: the emptier it gets the faster
+    // you go, and you slow down again as you arrive. Between stars that is a few thousand km a second.
+    let sa = 1 + F[CY] / 70; sa = sa < 1 ? 1 : sa > 6 ? 6 : sa;
+    if (F[CY] > 1400) { sa = 6 * pow(nb / 1400, 1.3); if (sa < 3) sa = 3; }
+    const sp = (ks || tN > 1 ? 26 : 7) * sa, k = 1 - exp(-dt * 4.5), mf = tId >= 0 ? 0.7 : kf - kb, mr = kr - kl, mu = ku - kd, cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
+    let vx = F[VX] + ((sy * cp * mf + cw * mr) * sp - F[VX]) * k, vy = F[VY] + ((sin(pitch) * mf + mu) * sp - F[VY]) * k, vz = F[VZ] + ((-cw * cp * mf + sy * mr) * sp - F[VZ]) * k;
+    let x, y, z, rad = 1e9;
+    if (bound < 0) {
+      // free in space: the camera's frame is space itself. Its "height" is how far the nearest thing is
+      freeMove(vx, vy, vz, dt); x = 0; y = nb < 2000 ? 2000 : nb; z = 0;
+    } else if (F[CY] > Rb * 0.5) {
+      // high up: straight lines through space
+      spaceMove(vx, vy, vz, yaw, pitch, dt); x = SPC[0]; y = SPC[1]; z = SPC[2]; yaw = F[YAW]; pitch = F[PIT]; vx = DIRU[0]; vy = DIRU[1]; vz = DIRU[2];
+    } else {
+      // near the ground: along the flat map. A metre sideways there is more than a metre high above the round ground:
+      // keep the true speed
+      const hk = Rb / (Rb + (F[CY] > 0 ? F[CY] : 0));
+      x = F[CX] + vx * dt * hk; y = F[CY] + vy * dt; z = F[CZ] + vz * dt;
+      // the reef holds the swimmer in, and keeps the flyer from diving in outside it
+      rad = sqrt(x * x + z * z);
+      if (rad > 150 && y < 1) { if (F[CX] * F[CX] + F[CZ] * F[CZ] <= 22801 && F[CY] < 1) { x *= 150 / rad; z *= 150 / rad; } else y = 1; }
+      if (y < -52) y = -52;
+      // the land is solid
+      if (rad > 165 && y < 1500) { const gh = landH(x, z) + 1.7; if (y < gh) y = gh; }
+    }
+    if ((y > 0) !== (F[CY] > 0)) F[WET] = 1;
+    F[WET] = F[WET] > dt ? F[WET] - dt : 0;
     F[YAW] = yaw; F[PIT] = pitch; F[VX] = vx; F[VY] = vy; F[VZ] = vz; F[MX] = x - F[CX]; F[MY] = y - F[CY]; F[MZ] = z - F[CZ];
-    collide();
+    // the distance grid ends just under the surface: above it there is nothing to bump into
+    if (y < 1.4 && F[CY] < 1.4 && rad < 152) collide();
+    // once around the planet the flat map repeats
+    else { F[CX] = x > PERb / 2 ? x - PERb : x < -PERb / 2 ? x + PERb : x; F[CY] = y; F[CZ] = z > PERb / 2 ? z - PERb : z < -PERb / 2 ? z + PERb : z; }
   }
   render();
   if (hud) {
@@ -588,7 +705,7 @@ const key = (e, v) => {
       if (e.code === 'KeyH') { hud = !hud; hTot = 0; hPer = 1e9; info.textContent = ''; }
       else if (e.code === 'KeyM') mute();
       else if (e.code === 'Escape') ui(true);
-      else if (e.code >= 'Digit1' && e.code <= 'Digit6') lookAt(...POSES[e.code.charCodeAt(5) - 49]);
+      else if (/^Digit\d/.test(e.code)) pose(POSES[(e.code.charCodeAt(5) - 39) % 10]);
     }
   }
 };
@@ -629,15 +746,16 @@ const go = () => {
   if (mob) document.documentElement.requestFullscreen?.()?.then(() => screen.orientation.lock('landscape')).catch(() => 0);
   if (!mob) capture();
 };
+setInterval(() => { $('t').textContent = menu ? '' : label(); }, 250);
 bDive.onclick = go; $('o').onclick = () => ui(true);
 // detail buttons: the current level is lit, the others reload the page with theirs
-$('q').querySelectorAll('button').forEach((b, i) => { if (i === 2 - LV) b.className = 'on'; else b.onclick = () => { keep('abyssal', 2 - i); location.reload(); }; });
+$('q').querySelectorAll('button').forEach((b, i) => { if (i === 2 - LV) b.className = 'on'; else b.onclick = () => { keep('cosmos', 2 - i); location.reload(); }; });
 document.addEventListener('pointerlockchange', () => ui(!document.pointerLockElement));
 
 // draw the first frame and wait for the GPU to finish it (pipelines get compiled on first use) before the reveal
-lookAt(...POSES[0]);
-await say('Letting the light in…', 1, 400);
+pose(POSES[0]);
+await say('Lighting the stars…', 1, 400);
 render(); await Q.onSubmittedWorkDone();
-setTimeout(keep, 15e3, 'abyssalLoad', ''); // the load counts as survived after 15 s of frames
+setTimeout(keep, 15e3, 'cosmosLoad', ''); // the load counts as survived after 15 s of frames
 ui(true);
 requestAnimationFrame((t) => { F[LAST] = t; requestAnimationFrame(frame); });
