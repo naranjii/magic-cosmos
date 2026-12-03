@@ -78,6 +78,10 @@ function pilot(dt) {
       // a nebula: stop where all of it is in view
       nebOf(AP[1], AP[2], AP[3], APS2); if (APS2[4] < 0) { AP[0] = 0; return false; }
       X = APS2[0] * SYS; Y = APS2[1] * SYS; Z = APS2[2] * SYS; stop = 1.7 * APS2[3] * SYS;
+    } else if (k === 6) {
+      // the black hole at a galaxy's heart: stop where its disc of hot gas fills the view
+      galaxyOf(AP[1], AP[2], AP[3], APS2); if (!APS2[4]) { AP[0] = 0; return false; }
+      X = APS2[0] * SYS; Y = APS2[1] * SYS; Z = APS2[2] * SYS; stop = 0.004 * APS2[3] * SYS / 2.6 * 34;
     } else {
       // a galaxy: stop where all of it fills the view
       galaxyOf(AP[1], AP[2], AP[3], APS2); if (!APS2[4]) { AP[0] = 0; return false; }

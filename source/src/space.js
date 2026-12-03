@@ -560,8 +560,10 @@ function label() {
   }
   TGT[0] = 0;
   for (let i = 0; i < nGL; i++) {
-    const q = i * 16, a = GL[q + 13], b = GL[q + 14], c = GL[q + 15];
-    if (hypot(CAMU[0] / SYS - GL[q], CAMU[1] / SYS - GL[q + 1], CAMU[2] / SYS - GL[q + 2]) < 1.3 * GL[q + 3]) continue;
+    const q = i * 16, a = GL[q + 13], b = GL[q + 14], c = GL[q + 15], gd = hypot(CAMU[0] / SYS - GL[q], CAMU[1] / SYS - GL[q + 1], CAMU[2] / SYS - GL[q + 2]);
+    // the black hole at its heart, when near enough to make out
+    if (gd < 3 * GL[q + 3]) see(GL[q] * SYS, GL[q + 1] * SYS, GL[q + 2] * SYS, max(0.004 * GL[q + 3] * SYS, gd * SYS * 0.004), 'The black hole at the heart of ' + galName(a, b, c), false, 6, a, b, c);
+    if (gd < 1.3 * GL[q + 3]) continue;
     see(GL[q] * SYS, GL[q + 1] * SYS, GL[q + 2] * SYS, GL[q + 3] * SYS * 0.5, galName(a, b, c).replace(/^t/, 'T') + ', ' + GKIND[GL[q + 4]], false, 4, a, b, c);
   }
   for (let i = 0; i < nNB; i++) {

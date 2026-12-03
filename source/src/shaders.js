@@ -865,9 +865,6 @@ fn galMarch(lo: vec3f, ld: vec3f, R: f32, ty: f32, tint: i32, C: vec4f, jit: f32
     L += galC(q, R, ty, tint, C) * galD(q, R, ty, C) * T * dt;
     if (ty < 1.5) { T *= exp(-galDust(q, R, C) * dt); }
   }
-  // the black hole in the middle: dark, with a thin ring of bent light round it
-  let tc = -b; let bb = length(lo + ld * tc); let rh = .004 * R;
-  if (tc > 0. && bb < rh * 4.) { if (bb < rh) { L = vec3f(0.); } L += vec3f(1., .72, .42) * exp(-pow((bb - 1.5 * rh) / (.18 * rh), 2.)) * 1.5 / max(g.gn.z, 1e-12); }
   return L;
 }
 // every galaxy in the list as seen along rd: marched when near, its disc as a surface further off, a smudge when tiny
@@ -937,13 +934,56 @@ fn nebula(rd: vec3f, i: i32, jit: f32) -> vec4f {
   if (kind > .5 && kind < 2.5) { let m = length(o - rd * dot(o, rd)); if (dot(o, rd) < 0.) { L += vec3f(.8, .9, 1.) * exp(-m * m / 2e-4) * 4. * select(1., .5, kind > 1.5); } }
   return vec4f(L * B.w, T);
 }
+// ---- the black hole at the heart of a galaxy (its shadow some 64 light-years across at home). Near it the ray is
+// followed as light really bends round a black hole (x'' = -1.5 h^2 x / r^5, in units of its radius rs): rays that
+// pass close fall in, the others leave bent, so the sky behind is drawn twisted round a black disc. Where the ray
+// crosses the plane of its galaxy between 3 and 14 rs it meets the disc of hot gas falling in, brighter on the side
+// that turns toward the camera; bent over and under the hole, the far side of the disc shows round it too.
+// Returns the bent direction and how much of the sky behind shows; the disc's light is added to E.
+fn bhole(rd: vec3f, P: vec3f, rs: f32, nn: vec3f, E: ptr<function, vec3f>) -> vec4f {
+  var x = -P / rs; let b = dot(x, rd); let r0 = dot(x, x); let m2 = r0 - b * b;
+  if (m2 > 1600. || (b > 0. && r0 > 1600.)) { return vec4f(rd, 1.); }
+  if (r0 > 1600.) { x += rd * (-b - sqrt(1600. - m2)); }
+  var v = rd; let hc = cross(x, v); let h2 = dot(hc, hc); var T = 1.; var pd = dot(x, nn); let t = g.cam.w;
+  let e1 = normalize(cross(nn, select(vec3f(0., 0., 1.), vec3f(1., 0., 0.), abs(nn.z) > .9))); let e2 = cross(nn, e1);
+  for (var k = 0; k < 110; k++) {
+    let r = length(x);
+    if (r < 1.) { return vec4f(rd, 0.); }
+    let dt = clamp(r * .07, .015, 3.);
+    v -= 1.5 * h2 * x / (r * r * r * r * r) * dt; let xn = x + v * dt; let d1 = dot(xn, nn);
+    if (d1 * pd < 0. && T > .01) {
+      let c = x + (xn - x) * (pd / (pd - d1)); let rc = length(c);
+      if (rc > 2.6 && rc < 15.) {
+        // (in rings that turn faster further in: arcs of gas drawn out along the orbit)
+        let u = normalize(cross(nn, c)); let an = atan2(dot(c, e2), dot(c, e1)) * .477 - t * .9 / pow(rc, 1.5);
+        let n1 = textureSampleLevel(tNz, sR, vec3f(rc * .16, an, .31), 0.).r; let n2 = textureSampleLevel(tNz, sR, vec3f(rc * .55, an * 2., .73), 0.).r;
+        let pr = ss(2.6, 3.6, rc) * ss(15., 8., rc);
+        let bo = pow(max(1. + 1.4 * sqrt(.5 / rc) * dot(u, -normalize(v)), .05), 3.);
+        let tk = pow(3. / rc, .75) * pow(bo, .33);
+        let col = mix(mix(vec3f(.9, .22, .05), vec3f(1., .62, .3), sat(tk * 1.2)), vec3f(.85, .9, 1.), ss(.9, 1.6, tk));
+        let a = pr * (.3 + .7 * ss(.3, .7, n1)) * (.45 + 1.1 * n2 * n2);
+        *E += col * (a * tk * tk * bo * 7.) * T; T *= 1. - sat(a * .9);
+      }
+    }
+    pd = d1; x = xn;
+    if (r > 41. && dot(x, v) > 0.) { break; }
+  }
+  return vec4f(normalize(v), T);
+}
 fn ringA(r: f32) -> f32 { return ss(1.32, 1.38, r) * ss(2.4, 2.3, r) * (.3 + .7 * (.5 + .5 * sin(r * 43.)) * (.55 + .45 * sin(r * 13. + 1.))) * (1. - .85 * ss(.035, .0, abs(r - 1.86))); }
 // sv: how much shows of the bright stars, of the dense faint field and of the nebula
-fn space(rd: vec3f, full: bool, sv: vec3f) -> vec3f {
+fn space(rd0: vec3f, full: bool, sv: vec3f) -> vec3f {
   let px = 2. * g.up.w * g.res.w;
   // (the baked nebula and the field of stars belong to the galaxy the camera is in: thinner where it is thin, gone
   // between the galaxies)
   let inG = min(g.gn.y, 1.);
+  // bent first round a black hole near enough
+  var rd = rd0; var E = vec3f(0.); var Tb = 1.;
+  if (full) {
+    for (var i = 0; i < i32(g.gn.x); i++) {
+      let A = g.gx[i * 3]; if (length(A.xyz) < 3. * A.w) { let l = bhole(rd0, A.xyz, .004 * A.w / 2.6, g.gx[i * 3 + 1].xyz, &E); rd = l.xyz; Tb = l.w; }
+    }
+  }
   var c = textureSampleLevel(tN, sC, rd, 0.).rgb * sv.z * inG;
   if (full) {
     c += (stars(rd, 34., px) + stars(rd.zxy, 85., px) * .8) * sv.x * inG;
@@ -952,7 +992,7 @@ fn space(rd: vec3f, full: bool, sv: vec3f) -> vec3f {
     let nN = i32(g.gn.w); let jit = fract(sin(dot(rd, vec3f(12.9898, 78.233, 37.719))) * 43758.5453);
     for (var i = 0; i < nN; i++) { let nb = nebula(rd, i, jit); c = c * mix(1., nb.w, sv.x) + nb.rgb * sv.x; }
   }
-  return c;
+  return c * Tb + E * max(sv.x, .2);
 }
 // ---- the bodies: every sun, planet, moon and remnant near enough to matter, from the list in the uniforms
 // (g.bd, four vec4 each: place from the camera and radius; kind, seed, palette or colour, ring or beams; height of the
