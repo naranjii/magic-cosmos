@@ -26,16 +26,140 @@ const hash3 = (x, y, z, k) => {
   h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16;
   return (h >>> 0) * 2.3283064e-10;
 };
+// ---------------------------------------------------------------- galaxies and the web (Goals IX and X)
+// The same rule one and two levels up. Star cells are grouped into web cells GW star cells wide; a web cell holds one
+// galaxy or none, by a field over all of space whose ridges are filaments and whose knots are clusters (so galaxies
+// string along filaments round great voids). A galaxy has a centre, a size, a kind (1 spiral, 2 elliptical,
+// 3 irregular), a tilt and its arms. A star cell holds a star with odds set by how dense its galaxy is there: thick in
+// the arms and the bulge, thin between the arms, none between the galaxies. Nothing is stored. galD in the sky shader
+// is the same formula, so the band of light overhead is the galaxy the stars come from.
+// Home: web cell (0, 0, 0), a four-armed spiral 3200 star cells across in radius, with home on an arm two thirds out.
+const GW = 1.2e5, HGC = [-1650, 0, 1180];
+let GLK = 2.5e-4; // how bright the galaxies are in the sky
+const vn3 = (x, y, z, k) => {
+  const ix = floor(x), iy = floor(y), iz = floor(z), fx = x - ix, fy = y - iy, fz = z - iz, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz);
+  const h = (a, b, c) => hash3(ix + a, iy + b, iz + c, k);
+  return mix(mix(mix(h(0, 0, 0), h(1, 0, 0), u), mix(h(0, 1, 0), h(1, 1, 0), u), v), mix(mix(h(0, 0, 1), h(1, 0, 1), u), mix(h(0, 1, 1), h(1, 1, 1), u), v), w);
+};
+// the great web at web cell (a, b, c): threads and walls 65 web cells apart (some 40 million light-years) round great
+// voids; 0 in a void, 1 on a thread
+const webB = (a, b, c) => {
+  const r1 = 1 - abs(2 * vn3(a / 65, b / 65, c / 65, 13) - 1), r2 = 1 - abs(2 * vn3(a / 65 + 5.1, b / 65 - 2.7, c / 65, 14) - 1);
+  return Math.pow(r1 * r2, 5);
+};
+// the web's field at web cell (a, b, c): 0 in the voids, up to 1 in the knots, the small threads thickest where the
+// great ones run
+const webF = (a, b, c) => {
+  const r1 = 1 - abs(2 * vn3(a / 4.5, b / 4.5, c / 4.5, 11) - 1), r2 = 1 - abs(2 * vn3(a / 4.5 + 7.3, b / 4.5, c / 4.5, 12) - 1);
+  return min(1, Math.pow(r1 * r2, 2.2) * (0.15 + 1.4 * sqrt(webB(a, b, c))));
+};
+// the galaxy of web cell (a, b, c) into G (16 numbers): centre (star cells), radius, kind (0: none), normal of its disc,
+// arms, twist, phase of the arms, tint (0 gold, 1 blue, 2 rose), brightness, field
+function galaxyOf(a, b, c, G) {
+  if (!a && !b && !c) {
+    G[0] = HGC[0]; G[1] = HGC[1]; G[2] = HGC[2]; G[3] = 3200; G[4] = 1; G[5] = 0; G[6] = 1; G[7] = 0; G[8] = 4; G[9] = 2.3; G[10] = HPH; G[11] = 1; G[12] = 1; G[13] = 1;
+    return G;
+  }
+  const f = webF(a, b, c), h = (k) => hash3(a, b, c, 40 + k);
+  G[13] = f; G[4] = 0;
+  if (h(0) > 0.04 + 0.92 * f) return G;
+  const ty = f > 0.55 && h(1) < 0.55 ? 2 : h(1) < 0.15 ? 3 : 1;
+  G[0] = (a + (h(2) - 0.5) * 0.5) * GW; G[1] = (b + (h(3) - 0.5) * 0.5) * GW; G[2] = (c + (h(4) - 0.5) * 0.5) * GW;
+  G[3] = ty === 2 ? 3000 + 6000 * h(5) : ty === 3 ? 900 + 1500 * h(5) : 1800 + 4500 * h(5); G[4] = ty;
+  // a tilt anywhere on the sphere
+  const zz = 2 * h(6) - 1, ph = h(7) * TAU, s = sqrt(1 - zz * zz); G[5] = s * cos(ph); G[6] = zz; G[7] = s * sin(ph);
+  G[8] = 2 + ((h(8) * 3) | 0); G[9] = 1.5 + 1.6 * h(9); G[10] = h(10) * TAU; G[11] = ty === 2 ? 0 : ty === 3 ? 1 : (h(11) * 2.2) | 0; G[12] = 0.6 + 0.8 * h(12);
+  return G;
+}
+// the frame of a galaxy's disc: t1, n, t2 (from its normal)
+function galFrame(G, F9) {
+  const nx = G[5], ny = G[6], nz = G[7], ax = abs(ny) < 0.9 ? 0 : 1, ay = abs(ny) < 0.9 ? 1 : 0;
+  // t1 = normalize(cross(a, n)), t2 = cross(n, t1)
+  let x = ay * nz, y = -ax * nz, z = ax * ny - ay * nx; const l = hypot(x, y, z); x /= l; y /= l; z /= l;
+  F9[0] = x; F9[1] = y; F9[2] = z; F9[3] = nx; F9[4] = ny; F9[5] = nz; F9[6] = ny * z - nz * y; F9[7] = nz * x - nx * z; F9[8] = nx * y - ny * x;
+  return F9;
+}
+// density of galaxy G at a point given in its own frame (x, z across the disc, y up from it), in star cells
+function galD(x, y, z, G) {
+  const R = G[3], ty = G[4], r = hypot(x, z);
+  if (ty === 2) return 1.8 * Math.exp(-sqrt(r * r + y * y * 2.6) / (0.17 * R));
+  const t = clamp((1.3 * R - r) / (0.45 * R), 0, 1), disc = Math.exp(-r / (0.3 * R)) * Math.exp(-abs(y) / (0.02 * R + 0.012 * r)) * t * t * (3 - 2 * t);
+  const arm = ty === 1 ? Math.pow(0.5 + 0.5 * cos(G[8] * (atan2(z, x) - G[9] * Math.log(1 + r / (0.05 * R))) - G[10]), 3)
+    : 0.5 + 0.5 * sin(x * 7 / R + G[10]) * sin(z * 5 / R + 2 * G[10]);
+  return disc * (0.15 + 0.85 * arm) * 1.6 + (ty === 1 ? 2.5 : 0.8) * Math.exp(-(r * r + y * y * 2) / (0.01 * R * R));
+}
+// the home galaxy's arms are turned so that home is on one; DHOME: its density there (star odds 0.65, as before)
+const HPH = (() => { const x = -HGC[2], z = -HGC[0], r = hypot(x, z); return 4 * (atan2(z, x) - 2.3 * Math.log(1 + r / 160)); })();
+const GT = new Float64Array(16), GF9 = new Float64Array(9), GSC = new Float64Array(16);
+let gKa = NaN, gKb = 0, gKc = 0;
+// the galaxy a star cell belongs to (cached for the last web cell asked about)
+function galOfCell(ix, iy, iz) {
+  const a = round(ix / GW), b = round(iy / GW), c = round(iz / GW);
+  if (a !== gKa || b !== gKb || c !== gKc) { galaxyOf(a, b, c, GT); galFrame(GT, GF9); gKa = a; gKb = b; gKc = c; }
+  return GT;
+}
+// density of the galaxy at star cell (ix, iy, iz), and in GSC[0..2] where that is in the galaxy's own frame
+function densAt(x, y, z) {
+  const G = galOfCell(round(x), round(y), round(z));
+  if (!G[4]) { GSC[0] = GSC[1] = GSC[2] = 1e9; return 0; }
+  const dx = x - G[0], dy = y - G[1], dz = z - G[2];
+  if (dx * dx + dy * dy + dz * dz > 4 * G[3] * G[3]) { GSC[0] = GSC[1] = GSC[2] = 1e9; return 0; }
+  const lx = GF9[0] * dx + GF9[1] * dy + GF9[2] * dz, ly = GF9[3] * dx + GF9[4] * dy + GF9[5] * dz, lz = GF9[6] * dx + GF9[7] * dy + GF9[8] * dz;
+  GSC[0] = lx; GSC[1] = ly; GSC[2] = lz;
+  return galD(lx, ly, lz, G);
+}
+const DHOME = (() => { galaxyOf(0, 0, 0, GT); galFrame(GT, GF9); gKa = 0; gKb = 0; gKc = 0; return densAt(0, 0, 0); })();
+// where in its galaxy a star cell is, in words
+function regionOf(x, y, z) {
+  const d = densAt(x, y, z), G = GT;
+  if (!G[4] || d < 1e-4) return 'between the galaxies';
+  const r = hypot(GSC[0], GSC[2]) / G[3];
+  if (G[4] === 2) return r < 0.2 ? 'the heart of an elliptical galaxy' : 'an elliptical galaxy';
+  if (r < 0.12) return 'the core';
+  if (r > 0.95) return 'the rim';
+  if (G[4] === 3) return 'an irregular galaxy';
+  const arm = Math.pow(0.5 + 0.5 * cos(G[8] * (atan2(GSC[2], GSC[0]) - G[9] * Math.log(1 + r * G[3] / (0.05 * G[3]))) - G[10]), 3);
+  return arm > 0.45 ? 'a spiral arm' : 'between the arms';
+}
+const galName = (a, b, c) => !a && !b && !c ? 'the home galaxy' : nameOf(a, b, c, 3) + ' galaxy';
+const GKIND = ['', 'spiral', 'elliptical', 'irregular'];
+// GL: up to 16 galaxies drawn in the sky, the camera's own (or nearest) first: per galaxy its centre (star cells,
+// double), radius, kind, normal, arms, twist, phase, tint, brightness, and its web cell
+const GL = new Float64Array(16 * 16), GG = new Float64Array(16); let nGL = 0, glKey = '', glIn = 1;
+function galList() {
+  const cx = CAMU[0] / SYS, cy = CAMU[1] / SYS, cz = CAMU[2] / SYS, a0 = round(cx / GW), b0 = round(cy / GW), c0 = round(cz / GW), key = a0 + ',' + b0 + ',' + c0;
+  glIn = min(2, densAt(cx, cy, cz) / DHOME);
+  if (key === glKey) return;
+  glKey = key; nGL = 0;
+  const cand = [];
+  for (let c = -3; c <= 3; c++) for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) {
+    galaxyOf(a0 + a, b0 + b, c0 + c, GG); if (!GG[4]) continue;
+    const d = hypot(GG[0] - cx, GG[1] - cy, GG[2] - cz);
+    cand.push([a || b || c ? GG[3] / max(d, 1) : 1e9, a0 + a, b0 + b, c0 + c]);
+  }
+  cand.sort((p, q) => q[0] - p[0]);
+  for (const [, a, b, c] of cand.slice(0, 16)) { galaxyOf(a, b, c, GG); for (let k = 0; k < 13; k++) GL[nGL * 16 + k] = GG[k]; GL[nGL * 16 + 13] = a; GL[nGL * 16 + 14] = b; GL[nGL * 16 + 15] = c; nGL++; }
+}
 // the star of cell (ix, iy, iz) into A[o..o+5]: x, y, z, radius (0: the cell is empty), colour, kind
 // kinds: 0 sun, 1 twin suns, 2 red giant, 3 white dwarf, 4 supernova remnant. The four cells next to home are fixed.
 function starOf(ix, iy, iz, A, o) {
   if (!ix && !iy && !iz) { A[o] = HSUN[0]; A[o + 1] = HSUN[1]; A[o + 2] = HSUN[2]; A[o + 3] = 12000; A[o + 4] = 0; A[o + 5] = 0; return; }
   let ty;
   if (ix === 1 && !iy && !iz) ty = 1; else if (!ix && !iy && iz === -1) ty = 4; else if (ix === -1 && !iy && !iz) ty = 2; else if (!ix && iy === 1 && !iz) ty = 3;
-  else { const u = hash3(ix, iy, iz, 1); if (u < 0.35) { A[o + 3] = 0; return; } ty = u < 0.62 ? 0 : u < 0.76 ? 1 : u < 0.88 ? 2 : u < 0.95 ? 3 : 4; }
+  let blue = 0.5;
+  if (ty === undefined) {
+    // the odds of a star follow its galaxy: 0.65 at home as always, more in the arms and the bulge, none between galaxies
+    const d = densAt(ix, iy, iz), p = min(0.97, 0.65 * d / DHOME), u = hash3(ix, iy, iz, 1);
+    if (u < 1 - p) { A[o + 3] = 0; return; }
+    let v = 0.35 + 0.65 * (u - (1 - p)) / p;
+    // old cores and ellipticals: more red giants and white dwarfs; young arms: more blue suns
+    const rr = hypot(GSC[0], GSC[2]) / GT[3];
+    if (GT[4] === 2 || rr < 0.15) v = 0.35 + 0.65 * sqrt((v - 0.35) / 0.65); else if (GT[4] === 1 && d > DHOME) blue = 0.3;
+    ty = v < 0.62 ? 0 : v < 0.76 ? 1 : v < 0.88 ? 2 : v < 0.95 ? 3 : 4;
+  }
   A[o] = (ix + (hash3(ix, iy, iz, 2) - 0.5) * 0.5) * SYS; A[o + 1] = (iy + (hash3(ix, iy, iz, 3) - 0.5) * 0.5) * SYS; A[o + 2] = (iz + (hash3(ix, iy, iz, 4) - 0.5) * 0.5) * SYS;
   A[o + 3] = (ty === 2 ? 110000 : ty > 2 ? 2500 : 15000) * (0.8 + 0.4 * hash3(ix, iy, iz, 5));
-  A[o + 4] = ty === 2 ? 2 : ty > 2 ? 3 : hash3(ix, iy, iz, 6) < 0.5 ? 0 : 1; A[o + 5] = ty;
+  A[o + 4] = ty === 2 ? 2 : ty > 2 ? 3 : hash3(ix, iy, iz, 6) < blue ? 0 : 1; A[o + 5] = ty;
 }
 function addBody(x, y, z, R, type, seed, pal, ring, amp, sea, par, orr, ph, sp, inc, ice = 0, volc = 0) {
   const o = nBody * 16; BODY[o + 15] = ice; VOLC[nBody] = volc;
@@ -172,8 +296,17 @@ function universe(t) {
   for (let i = 0, o = 0; i < nBody; i++, o += 16) if (i !== bound && BODY[o + 4] < 4) {
     const d = hypot(CAMU[0] - BODY[o], CAMU[1] - BODY[o + 1], CAMU[2] - BODY[o + 2]) - BODY[o + 3]; if (d < nb) nb = d;
   }
-  // (in the emptiness between systems the speed stops growing: 8000 km a second)
-  return nb < 1 ? 1 : nb > 6e6 ? 6e6 : nb;
+  // Between systems the speed grows with the distance to the nearest star; between galaxies with the distance to the
+  // nearest galaxy, so crossing the web takes minutes
+  let cap = 6e6;
+  if (bound < 0) {
+    let ns2 = 1e30;
+    for (let s = 0; s < 27; s++) if (STARS[s * 6 + 3]) ns2 = min(ns2, hypot(CAMU[0] - STARS[s * 6], CAMU[1] - STARS[s * 6 + 1], CAMU[2] - STARS[s * 6 + 2]) - STARS[s * 6 + 3]);
+    if (ns2 < 1e30) cap = max(cap, 0.4 * ns2);
+    else for (let i = 0; i < nGL; i++) { const q = i * 16; cap = max(cap, (hypot(CAMU[0] / SYS - GL[q], CAMU[1] / SYS - GL[q + 1], CAMU[2] / SYS - GL[q + 2]) - 1.3 * GL[q + 3]) * SYS * 0.5); }
+    if (ns2 >= 1e30 && nb > 6e6) nb = 1e30;
+  }
+  return nb < 1 ? 1 : nb > cap ? cap : nb;
 }
 // High above the ground: moves the camera by the velocity (vx, vy, vz in its own frame) in a straight line through
 // space, keeps it looking the same way, and keeps it out of suns, moons and other planets. Leaves the new map point
@@ -262,6 +395,13 @@ function spaceUniforms(m) {
     m[k] = STARS[q] - CAMU[0]; m[k + 1] = STARS[q + 1] - CAMU[1]; m[k + 2] = STARS[q + 2] - CAMU[2]; m[k + 3] = STARS[q + 3];
     m[k + 4] = 1; m[k + 5] = 0; m[k + 6] = STARS[q + 4]; m[k + 7] = 0;
   }
+  galList(); m[868] = nGL; m[869] = glIn; m[870] = GLK;
+  for (let i = 0; i < nGL; i++) {
+    const q = i * 16, k = 872 + i * 12;
+    m[k] = GL[q] - CAMU[0] / SYS; m[k + 1] = GL[q + 1] - CAMU[1] / SYS; m[k + 2] = GL[q + 2] - CAMU[2] / SYS; m[k + 3] = GL[q + 3];
+    m[k + 4] = GL[q + 5]; m[k + 5] = GL[q + 6]; m[k + 6] = GL[q + 7]; m[k + 7] = GL[q + 4] + 4 * GL[q + 11];
+    m[k + 8] = GL[q + 8]; m[k + 9] = GL[q + 9]; m[k + 10] = GL[q + 10]; m[k + 11] = GL[q + 12];
+  }
   m[92] = n; m[93] = bound >= 0 ? ISLE[bound] : 0; m[94] = bound >= 0 ? weather(o) : 0;
   // what grows on the camera's planet
   if (bound >= 0) { share(bound); for (let i = 0; i < 256; i++) m[512 + i] = FLORA[i]; for (let i = 0; i < 100; i++) m[768 + i] = BEASTS[i]; m[95] = nFlora + 32 * nBeast; } else m[95] = 0;
@@ -337,7 +477,8 @@ function scanGround() {
 const SYL = ['ka', 'lo', 'mi', 'ra', 've', 'tu', 'sha', 'no', 'el', 'ar', 'is', 'on', 'ya', 'ze', 'ur', 'ae'];
 const nameOf = (a, b, c, k) => { let s = ''; for (let i = 0, n = 2 + (hash3(a, b, c, k) * 2 | 0); i < n; i++) s += SYL[hash3(a, b, c, k + 7 + i) * 16 | 0]; return s[0].toUpperCase() + s.slice(1); };
 const KIND = ['sun', 'twin suns', 'red giant', 'white dwarf', 'supernova'], WORLD = ['world', 'water world', 'desert world', 'ice world', 'scorched world', 'violet world'];
-const howFar = (d) => d < 1e3 ? (d | 0) + ' m' : d < 1e6 ? (d / 1e3).toFixed(1) + ' km' : (d / 1e6).toFixed(1) + ' thousand km';
+const howFar = (d) => d < 1e3 ? (d | 0) + ' m' : d < 1e6 ? (d / 1e3).toFixed(1) + ' km' : d < 1e9 ? (d / 1e6).toFixed(1) + ' thousand km'
+  : d < 1e10 ? (d / 1e7).toFixed(1) + ' light-years' : d < 1e13 ? ((d / 1e7) | 0).toLocaleString('en') + ' light-years' : d < 1e16 ? (d / 1e13).toFixed(2) + ' million light-years' : (d / 1e16).toFixed(2) + ' billion light-years';
 // 4 times a second, not in the frame loop: names the body nearest the middle of the view
 const HT = new Float64Array(4), BT = new Float64Array(4), TGT = new Float64Array(4);
 let HN = '', BN = '', tgtName = '';
@@ -365,6 +506,11 @@ function label() {
     if (STARS[o + 3] && (jx !== sysX || jy !== sysY || jz !== sysZ)) see(STARS[o], STARS[o + 1], STARS[o + 2], STARS[o + 3], jx || jy || jz ? nameOf(jx, jy, jz, 9) + ', ' + KIND[STARS[o + 5]] : 'The home sun', false, 2, jx, jy, jz);
   }
   TGT[0] = 0;
+  for (let i = 0; i < nGL; i++) {
+    const q = i * 16, a = GL[q + 13], b = GL[q + 14], c = GL[q + 15];
+    if (hypot(CAMU[0] / SYS - GL[q], CAMU[1] / SYS - GL[q + 1], CAMU[2] / SYS - GL[q + 2]) < 1.3 * GL[q + 3]) continue;
+    see(GL[q] * SYS, GL[q + 1] * SYS, GL[q + 2] * SYS, GL[q + 3] * SYS * 0.5, galName(a, b, c).replace(/^t/, 'T') + ', ' + GKIND[GL[q + 4]], false, 4, a, b, c);
+  }
   if (hitT < 1e30) { TGT.set(HT); tgtName = HN; return hitTxt; }
   // is the way to it clear?
   if (txt) for (let i = 0, o = 0; i < nBody; i++, o += 16) if (BODY[o + 4] < 4) {

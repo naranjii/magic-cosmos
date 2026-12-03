@@ -136,7 +136,7 @@ Later, peoples that reach the orbital age can meet across planets, and the chron
 
 - **Sprint and close-up** on the mouse buttons; **fast travel** (`T`) to the place, planet, moon or star in the middle of the view, easing in and out with a zoom blur.
 - **Identifying** what the middle of the view rests on, and **discoveries**: unknown kinds are named once looked at from close by, and the survey counts them.
-- **The orbits over the view** (`O`), and **the far map** (`N`) from the system out to the web, with travel to any star around.
+- **The orbits over the view** (`O`), and **the far map** (`N`) from the system out to the web, with travel to any star, place in the galaxy, galaxy or thread of the web.
 - **The survey as a panel** with tabs, charts and folding groups.
 
 ## Ideas to fill the cosmos
@@ -149,9 +149,9 @@ Not yet planned in detail; each could join a goal above.
 - **Seasons and weather fronts** that move herds; **migrations** across a continent; **night life** that only comes out in the dark.
 - **A logbook**: discoveries with where and when they were made, and places marked to travel back to.
 
-## Goal IX — The galaxy
+## Goal IX — The galaxy *(mostly built)*
 
-Today star systems sit on an even grid that goes on for ever. This goal gives them a shape.
+Built: the galaxy's shape sets the odds of a star in each cell (arms, bulge, the gaps between, the edge); old yellow stars in the core and ellipticals, more blue ones in the arms; the band in the sky worked out from where you are, with dust lanes; the galaxy from outside, marched through when near and a disc further off; a black hole with a ring of bent light; regions named in the survey and the map; distances in light-years. Still to come: nebulae you fly through, star nurseries and clusters as places, the black hole bending the light behind it.
 
 - **A galaxy**: systems are dense in a disc with spiral arms and a bright bulge, thin between the arms, and stop at its edge. The grid stays; whether a cell holds a system depends on where the cell is in the galaxy.
 - **The galaxy seen from inside**: the band of the baked nebula is replaced by the real thing, worked out from where you are, so the sky changes as you cross the disc.
@@ -160,7 +160,9 @@ Today star systems sit on an even grid that goes on for ever. This goal gives th
 - **A black hole at the centre**, bending the light of what is behind it.
 - **Speed** keeps scaling with emptiness, so crossing the galaxy takes minutes, not years. The far map (`N`) already draws a galaxy and the web; this goal makes them the real places the stars come from.
 
-## Goal X — The cosmic web
+## Goal X — The cosmic web *(mostly built)*
+
+Built: the web field at two scales (threads inside great walls and voids), one galaxy or none per web cell, kinds by where they are, names, travel between galaxies in seconds, the galaxies around drawn in the sky, and the far map's last level: the great web as a ball of threads 240 million light-years across. Still to come: clusters as places with hot gas between their galaxies, and the web seen in the sky itself from between the galaxies.
 
 The largest structure known: galaxies are not scattered evenly but strung along filaments around great voids, with clusters where filaments meet (the pictures this goal started from).
 

@@ -7,7 +7,7 @@
 **Then pick a star and go there.** Every bright steady point in the sky is a sun with planets of its own, and you can land on them and dive into their seas.
 
 One continuous world in your browser: a kelp forest under water, floating islands in a pink and blue sky, a band of glowing mist, and above it an asteroid belt turning around a crystal monolith under a ringed giant.
-All of it is made by code: no images, no 3D models, no sound files. The whole world fits in **one 199 KB HTML file**.
+All of it is made by code: no images, no 3D models, no sound files. The whole world fits in **one 211 KB HTML file**.
 
 Magic Cosmos is built on [Abyssal Garden](https://github.com/Noniv/abyssal-garden) by Maksymilian Dendura, which supplies the renderer and the whole underwater world. This project adds everything above the surface.
 
@@ -47,7 +47,7 @@ The sound follows you up: the deep rumble and the bubbles stay in the water, the
 | Close-up | Hold the **right mouse button**: the view narrows like a telescope |
 | Travel | `T` travels to what the middle of the view rests on: a place on the ground, a planet, a moon or a star. It eases up to speed, streaks, and slows down as it arrives. `T` again or any move key stops it |
 | Orbits | `O` draws the orbits of the system over the view, where they really are, with each body named and how far it is |
-| Far map | `N` draws back from the view to the stars around, the galaxy and the cosmic web (mouse turns, wheel or `W` `S` zoom); click a star to travel there, `N` closes it the same way it opened |
+| Far map | `N` draws back from the view through five levels: the system, the stars around, the galaxy, the galaxies around and the cosmic web, a ball some 240 million light-years across (mouse turns, wheel or `W` `S` zoom, a scale bar in light-years). Click or `Enter` travels to what is picked: a star, a place in the galaxy, another galaxy, or a thread of the web. `N` closes it the same way it opened |
 | Jump to a viewpoint | `1` to `6` in the ocean, `7` `8` `9` `0` above it (first island, among the islands, the belt, the water world) |
 | Menu | `Esc` releases the mouse and opens the menu; **Resume** takes you back |
 | Sound on / off | `M` (sound starts when you dive in) |
@@ -86,7 +86,9 @@ Under water the seabed, cliffs and arches are solid. Above it the land, ice, lav
 - **Animals live together without being stored.** Hunters (six-legged stalker, ember drake, crested strider) go after a neighbouring herd of grazers in some half-minute windows, worked out from the two cells and the time; the herd scatters, the weakest is sometimes caught, and the hunters stay to eat. Grazers stop now and then with their heads down, the fourth of a herd is a young one, and the numbers of hunters and prey rise and fall in turn over eight minutes. The graphics card works all of this out each frame, for each animal, in the same pass that finds the ground under it.
 - **Nothing pops in.** Plants and animals shrink away at the edge of the field drawn around you instead of vanishing, and the far clumps grow in where the near plants go.
 - **What you look at** is found by reading the plant and animal fields back from the graphics card twice a second and testing a ray against them.
-- **The far map** draws the real stars around you (any of them can be travelled to). Its galaxy and web are drawn from fixed hashes for now: Goals IX and X make them places.
+- **The galaxy is a real place.** Whether a star cell holds a star depends on where it is in its galaxy: thick in the arms and the bulge, thin between the arms, none between the galaxies. Home lies on a spiral arm two thirds of the way out of a four-armed spiral 32,000 light-years across. The band of light across the sky is worked out from the same formula the stars come from, with its dust lanes and a black hole in the middle; fly out of the disc and it becomes a spiral you can look at from outside.
+- **The cosmic web is a real place too.** Galaxies sit one to a web cell (some 600,000 light-years) where a field over all of space is high: small threads inside great walls and threads some 40 million light-years apart, round voids where hardly anything is. Galaxies are spirals, ellipticals (in the knots) or irregular; each has its own size, tilt, arms and tint, and a name. Home lies at the edge of a great void. Travel to another galaxy takes seconds whatever the distance, slowing as it arrives where the whole galaxy fills the view.
+- **The far map** draws all of this from the same formulas: the real stars around, the galaxy as points spread by its density, the galaxies around as glows, and the great web as threads of light, built a little each frame so that opening the map never stalls.
 
 ## Not done yet
 

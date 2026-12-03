@@ -7,7 +7,7 @@
 //   N             the far map: from the system out to the cosmic web; pick a star there and travel to it
 // Runs after main.js (its top level runs once main.js has set everything up and before the first frame).
 var mB = 0, mZ = 0;
-const AP = new Float64Array(4), APS = new Float64Array(6), PJ = new Float64Array(3), PH = new Float64Array(4);
+const AP = new Float64Array(4), APS = new Float64Array(6), APS2 = new Float64Array(16), PJ = new Float64Array(3), PH = new Float64Array(4);
 let apS = 0, apB = -1, apSys = '', apName = '', apD = 0, apBlur = 0, ovOn = false, ovA = 0, ovW = 1, ovH = 1, drew = false;
 const sst = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const sysKey = () => sysX + ',' + sysY + ',' + sysZ;
@@ -21,7 +21,7 @@ canvas.addEventListener('mousedown', (e) => {
 });
 addEventListener('mouseup', (e) => { if (e.button === 0) mB = 0; else if (e.button === 2) mZ = 0; });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-addEventListener('wheel', (e) => { if (mapOn) mapZ = clamp(mapZ * Math.exp(e.deltaY * 0.0015), 0.02, 9e6); }, { passive: true });
+addEventListener('wheel', (e) => { if (mapOn) mapZ = clamp(mapZ * Math.exp(e.deltaY * 0.0015), 0.02, 6e7); }, { passive: true });
 $('v').addEventListener('click', (e) => { const t = e.target.closest('[data-t]'); if (t) svTab = +t.dataset.t; });
 let mapIn = 0, mapOut = 0, mapL = 0, mapR = 0;
 // keys for this file; true when the key is taken
@@ -70,10 +70,14 @@ function pilot(dt) {
     if (k === 1) {
       if (sysKey() !== apSys) { AP[0] = 0; return false; }
       const o = AP[1] * 16; X = BODY[o]; Y = BODY[o + 1]; Z = BODY[o + 2]; R = BODY[o + 3]; stop = BODY[o + 4] === 1 ? R * 25 : R * 1.35;
-    } else {
+    } else if (k === 2) {
       starOf(AP[1], AP[2], AP[3], APS, 0); X = APS[0]; Y = APS[1]; Z = APS[2]; R = APS[3];
       if (!R) { AP[0] = 0; return false; }
       stop = max(R * 40, 2e6);
+    } else {
+      // a galaxy: stop where all of it fills the view
+      galaxyOf(AP[1], AP[2], AP[3], APS2); if (!APS2[4]) { AP[0] = 0; return false; }
+      X = APS2[0] * SYS; Y = APS2[1] * SYS; Z = APS2[2] * SYS; stop = 2.2 * APS2[3] * SYS;
     }
     arr = stop * 0.01;
     here(); const vx = X - CAMU[0], vy = Y - CAMU[1], vz = Z - CAMU[2];
@@ -82,8 +86,9 @@ function pilot(dt) {
   }
   apD = d;
   const l = hypot(lx, ly, lz) || 1; lx /= l; ly /= l; lz /= l;
-  if (d < arr) { AP[0] = 0; F[VX] = lx * apS * 0.05; F[VY] = ly * apS * 0.05; F[VZ] = lz * apS * 0.05; return false; }
-  const vt = min(d * 1.8, max(F[NEARB], 30) * 9);
+  if (d < arr) { AP[0] = 0; const s = k === 3 || k === 1 ? apS * 0.05 : 0; F[VX] = lx * s; F[VY] = ly * s; F[VZ] = lz * s; return false; }
+  // (out in free space, on the way to a star or a galaxy, nothing holds it back but the distance left)
+  const vt = bound < 0 && k > 1 ? d * 1.8 : min(d * 1.8, max(F[NEARB], 30) * 9);
   apS = vt > apS ? apS + (vt - apS) * (1 - Math.exp(-dt * 1.5)) : vt;
   F[VX] = lx * apS; F[VY] = ly * apS; F[VZ] = lz * apS;
   // it turns to look where it goes
@@ -223,10 +228,11 @@ setInterval(() => {
 }, 250);
 
 // ---------------------------------------------------------------- the far map
-// One unit is the width of a star's cell (SYS). It opens on the camera's system and draws back: the real stars
-// around (any of them can be travelled to), then the galaxy they belong to, then the web of galaxies. Its galaxy
-// and web are drawn from fixed hashes for now (Goals IX and X make them places).
-let mapOn = false, mapK = 0, mapZ = 25, lD = 0, mD = 1, myaw = 0, mpit = 0.5, mcs = 1, msn = 0, mcp = 1, mspn = 0, sel = -1, selTxt = '';
+// One unit is the width of a star's cell (SYS). It opens on the camera's system and draws back: the real stars around,
+// the galaxy they belong to (points drawn by its own density, see galD), then the web of galaxies around, ten web cells
+// each way (see galaxyOf). What is picked depends on the scale: a star, a place in the galaxy (travel goes to the star
+// nearest it), or a galaxy.
+let mapOn = false, mapK = 0, mapZ = 25, lD = 0, mD = 1, myaw = 0, mpit = 0.5, sel = -1, selM = 0, selTxt = '', mapWhere = '';
 const MN = 9, MS = new Float32Array(19 * 19 * 19 * 5), MC = new Int32Array(19 * 19 * 19 * 3), STB = new Float64Array(6), MCAM = new Float64Array(3);
 let nMS = 0, mcx = 0, mcy = 0, mcz = 0;
 function buildStars() {
@@ -238,26 +244,61 @@ function buildStars() {
     MC[nMS * 3] = mcx + x; MC[nMS * 3 + 1] = mcy + y; MC[nMS * 3 + 2] = mcz + z; nMS++;
   }
 }
-// the galaxy: four arms and a core, the camera's stars some way out on one arm
-const GN = 6000, GP = new Float32Array(GN * 4);
-for (let j = 0; j < GN; j++) {
-  const h1 = lhash(j, 1, 1 << 30, 501), h2 = lhash(j, 2, 1 << 30, 502), h3 = lhash(j, 3, 1 << 30, 503), core = j < 1200;
-  const r = core ? 900 * h1 * h1 : 3200 * Math.pow(h1, 0.7), th = core ? h2 * TAU : (j & 3) * PI / 2 + Math.log(1 + r / 160) * 2.3 + (h2 - 0.5) * 0.55;
-  GP[j * 4] = cos(th) * r - 1650; GP[j * 4 + 1] = (h3 - 0.5) * (core ? 300 : 70) * (1 - r / 4200); GP[j * 4 + 2] = sin(th) * r + 1180; GP[j * 4 + 3] = core ? 0 : h3 < 0.12 ? 2 : 1;
+// the camera's galaxy (or the nearest) as points spread by its density, from the camera (star cells); colour 0 core,
+// 1 arms, 2 young knots, 3 the rest of the disc
+const GN = 9000, GP = new Float32Array(GN * 4), MG = new Float64Array(16), MF9 = new Float64Array(9);
+let nGP = 0, mgName = '';
+function buildGal() {
+  nGP = 0; if (!nGL) return;
+  for (let k = 0; k < 16; k++) MG[k] = GL[k];
+  galFrame(MG, MF9); mgName = galName(MG[13], MG[14], MG[15]);
+  const R = MG[3], ox = MG[0] - CAMU[0] / SYS, oy = MG[1] - CAMU[1] / SYS, oz = MG[2] - CAMU[2] / SYS, ell = MG[4] === 2;
+  for (let j = 0; j < 90000 && nGP < GN; j++) {
+    const x = (lhash(j, 1, 1 << 30, 601) - 0.5) * 2.8 * R, z = (lhash(j, 2, 1 << 30, 602) - 0.5) * 2.8 * R, y = (lhash(j, 3, 1 << 30, 603) - 0.5) * (ell ? 1.6 : 0.16) * R;
+    const D = galD(x, y, z, MG); if (lhash(j, 4, 1 << 30, 604) * 1.4 > D) continue;
+    const q = nGP * 4, r = hypot(x, z) / R;
+    GP[q] = ox + MF9[0] * x + MF9[3] * y + MF9[6] * z; GP[q + 1] = oy + MF9[1] * x + MF9[4] * y + MF9[7] * z; GP[q + 2] = oz + MF9[2] * x + MF9[5] * y + MF9[8] * z;
+    const arm = MG[4] === 1 ? Math.pow(0.5 + 0.5 * cos(MG[8] * (atan2(z, x) - MG[9] * Math.log(1 + r * 20)) - MG[10]), 3) : 0;
+    GP[q + 3] = r < 0.1 || ell ? 0 : arm > 0.7 && lhash(j, 5, 1 << 30, 605) < 0.15 ? 2 : arm > 0.35 ? 1 : 3; nGP++;
+  }
 }
-// the web: clusters of galaxies on a jittered lattice, strung together along the shortest links
-const WNODE = 140, WN = new Float32Array(WNODE * 3), WL = [], WP = new Float32Array(9000 * 3); let nWP = 0;
-for (let j = 0; j < WNODE; j++) for (let c = 0; c < 3; c++) WN[j * 3 + c] = j ? (lhash(j, c, 1 << 30, 520) - 0.5) * 5e6 : 0;
-for (let j = 0; j < WNODE; j++) {
-  const d = []; for (let k = 0; k < WNODE; k++) if (k !== j) d.push([hypot(WN[j * 3] - WN[k * 3], WN[j * 3 + 1] - WN[k * 3 + 1], WN[j * 3 + 2] - WN[k * 3 + 2]), k]);
-  d.sort((a, b) => a[0] - b[0]);
-  for (let m = 0; m < 3; m++) if (d[m][1] > j || m === 0) WL.push(j, d[m][1]);
+// the great web: points spread by its field (webB) through a ball 400 web cells wide round the camera, some 240 million
+// light-years; built a slice a frame while the map is open so that opening it never stalls. Colour by field: faint
+// violet walls, pink threads, gold knots
+const GWN = 22000, GWP = new Float32Array(GWN * 4), GWR = 200;
+let nGW = 0, gwJ = 0, gwA = 0, gwB = 0, gwC = 0, gwKey = '';
+function buildGreat(budget) {
+  const cx = CAMU[0] / SYS, cy = CAMU[1] / SYS, cz = CAMU[2] / SYS, a0 = round(cx / GW), b0 = round(cy / GW), c0 = round(cz / GW), key = a0 + ',' + b0 + ',' + c0;
+  if (key !== gwKey) { gwKey = key; nGW = 0; gwJ = 0; gwA = a0; gwB = b0; gwC = c0; }
+  for (let n = 0; n < budget && gwJ < 360000 && nGW < GWN; n++, gwJ++) {
+    const a = (lhash(gwJ, 1, 1 << 30, 611) - 0.5) * 2 * GWR, b = (lhash(gwJ, 2, 1 << 30, 612) - 0.5) * 2 * GWR, c = (lhash(gwJ, 3, 1 << 30, 613) - 0.5) * 2 * GWR;
+    if (a * a + b * b + c * c > GWR * GWR) continue;
+    const f = webB(gwA + a, gwB + b, gwC + c); if (lhash(gwJ, 4, 1 << 30, 614) > f * 1.4) continue;
+    const q = nGW * 4; GWP[q] = (gwA + a) * GW - cx; GWP[q + 1] = (gwB + b) * GW - cy; GWP[q + 2] = (gwC + c) * GW - cz; GWP[q + 3] = f; nGW++;
+  }
 }
-for (let j = 0; j < WNODE; j++) for (let s = 0; s < 16; s++, nWP++) for (let c = 0; c < 3; c++) WP[nWP * 3 + c] = WN[j * 3 + c] + (lhash(j, s * 3 + c, 1 << 30, 532) - 0.5) * 1.6e5 * lhash(j, s, 1 << 30, 533);
-for (let l = 0; l < WL.length && nWP < 8900; l += 2) for (let s = 0; s < 22; s++) {
-  const a = WL[l] * 3, b = WL[l + 1] * 3, f = lhash(l, s, 1 << 30, 530), sp = 7e4 * (0.3 + Math.sin(f * PI));
-  for (let c = 0; c < 3; c++) WP[nWP * 3 + c] = WN[a + c] + (WN[b + c] - WN[a + c]) * f + (lhash(l, s * 3 + c, 1 << 30, 531) - 0.5) * sp;
-  nWP++;
+// the galaxies around: every galaxy within ten web cells, and the threads between near neighbours
+const WR = 10, WG = new Float32Array(21 * 21 * 21 * 6), WC = new Int32Array(21 * 21 * 21 * 3), WL = new Int32Array(21 * 21 * 21 * 4);
+let nWG = 0, nWL = 0;
+function buildWeb() {
+  const cx = CAMU[0] / SYS, cy = CAMU[1] / SYS, cz = CAMU[2] / SYS, a0 = round(cx / GW), b0 = round(cy / GW), c0 = round(cz / GW);
+  nWG = 0; nWL = 0;
+  for (let c = -WR; c <= WR; c++) for (let b = -WR; b <= WR; b++) for (let a = -WR; a <= WR; a++) {
+    galaxyOf(a0 + a, b0 + b, c0 + c, GG); if (!GG[4]) continue;
+    const q = nWG * 6; WG[q] = GG[0] - cx; WG[q + 1] = GG[1] - cy; WG[q + 2] = GG[2] - cz; WG[q + 3] = GG[3]; WG[q + 4] = GG[4]; WG[q + 5] = GG[11];
+    WC[nWG * 3] = a0 + a; WC[nWG * 3 + 1] = b0 + b; WC[nWG * 3 + 2] = c0 + c; nWG++;
+  }
+  // threads: each galaxy to its two nearest within 1.9 web cells
+  for (let i = 0; i < nWG; i++) {
+    let b1 = -1, d1 = 1.9 * GW, b2 = -1, d2 = 1.9 * GW;
+    for (let j = 0; j < nWG; j++) {
+      if (j === i) continue;
+      const d = hypot(WG[i * 6] - WG[j * 6], WG[i * 6 + 1] - WG[j * 6 + 1], WG[i * 6 + 2] - WG[j * 6 + 2]);
+      if (d < d1) { d2 = d1; b2 = b1; d1 = d; b1 = j; } else if (d < d2) { d2 = d; b2 = j; }
+    }
+    if (b1 > i) { WL[nWL * 2] = i; WL[nWL * 2 + 1] = b1; nWL++; }
+    if (b2 > i) { WL[nWL * 2] = i; WL[nWL * 2 + 1] = b2; nWL++; }
+  }
 }
 let mc = 1, ms = 0, mcp2 = 1, msp = 0;
 function mproj(x, y, z) {
@@ -266,12 +307,14 @@ function mproj(x, y, z) {
   const f = ovH * 0.9 / dep; PJ[0] = ovW * 0.5 + x1 * f; PJ[1] = ovH * 0.5 - y1 * f; PJ[2] = dep;
   return true;
 }
-const LEVELS = ['SYSTEM', 'STARS AROUND', 'GALAXY', 'COSMIC WEB'], GCOL = ['#ffe2a8', '#a9c8ff', '#ff9ad5'];
+const LEVELS = ['SYSTEM', 'STARS AROUND', 'GALAXY', 'GALAXIES AROUND', 'COSMIC WEB'], GCOL = ['#ffd9a0', '#b4ceff', '#ff8fcf', '#8f9ccf'], WCOL = ['#ffd9a0', '#a9c8ff', '#ffb0d8'];
 function drawMap(a) {
   const dpr = devicePixelRatio || 1, W2 = ovW, H2 = ovH;
-  X2.shadowBlur = 0; X2.globalAlpha = a * 0.9; X2.fillStyle = '#05030f'; X2.fillRect(0, 0, W2, H2);
+  X2.shadowBlur = 0; X2.globalAlpha = a * 0.92; X2.fillStyle = '#04020c'; X2.fillRect(0, 0, W2, H2);
   mc = cos(myaw); ms = sin(myaw); mcp2 = cos(mpit); msp = sin(mpit);
-  const aSys = a * (1 - sst(0.06, 0.8, mD)), aSt = a * (1 - sst(60, 380, mD)), aGal = a * sst(30, 500, mD) * (1 - sst(2e5, 1.4e6, mD)), aWeb = a * sst(5e4, 5e5, mD);
+  const aSys = a * (1 - sst(0.06, 0.8, mD)), aSt = a * (1 - sst(60, 380, mD)), aGal = a * sst(30, 400, mD) * (1 - sst(1.5e5, 9e5, mD)), aWeb = a * sst(4e4, 4e5, mD) * (1 - sst(4e6, 2.4e7, mD)), aGW = a * sst(1.2e6, 9e6, mD);
+  const mode = mD < 450 ? 0 : mD < 6e4 ? 1 : mD < 4e6 ? 2 : 3;
+  let bs = -1, bd = 40 * dpr;
   // the system: its orbits, at the map's scale
   if (aSys > 0.01) {
     X2.lineWidth = dpr; X2.globalAlpha = aSys * 0.7;
@@ -283,43 +326,106 @@ function drawMap(a) {
       X2.stroke();
     }
   }
-  // the stars around; the one nearest the middle of the map is picked
-  let bs = -1, bd = 40 * dpr;
+  // the web: threads, then each galaxy as a glow its size
+  if (aWeb > 0.01) {
+    X2.globalAlpha = aWeb * 0.16; X2.strokeStyle = '#b9a2ff'; X2.lineWidth = dpr; X2.beginPath();
+    for (let l = 0; l < nWL; l++) {
+      const i = WL[l * 2] * 6, j = WL[l * 2 + 1] * 6;
+      if (!mproj(WG[i], WG[i + 1], WG[i + 2])) continue; const x0 = PJ[0], y0 = PJ[1];
+      if (!mproj(WG[j], WG[j + 1], WG[j + 2])) continue; X2.moveTo(x0, y0); X2.lineTo(PJ[0], PJ[1]);
+    }
+    X2.stroke();
+    for (let i = 0; i < nWG; i++) {
+      const q = i * 6; if (!mproj(WG[q], WG[q + 1], WG[q + 2])) continue;
+      const s = max(1.2 * dpr, WG[q + 3] * ovH * 0.9 / PJ[2] * 0.6);
+      X2.globalAlpha = aWeb * min(1, 0.35 + 3e5 / PJ[2]); X2.fillStyle = WCOL[WG[q + 5] | 0];
+      if (s < 3 * dpr) X2.fillRect(PJ[0] - s / 2, PJ[1] - s / 2, s, s); else { X2.beginPath(); X2.ellipse(PJ[0], PJ[1], s, s * (WG[q + 4] === 2 ? 0.75 : 0.4), myaw + i, 0, TAU); X2.fill(); }
+      if (mode === 2) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2); if (dd < bd) { bd = dd; bs = i; } }
+    }
+  }
+  // the great web: walls, threads and knots
+  if (aGW > 0.01) {
+    const ps = 1.4 * dpr; X2.globalCompositeOperation = 'lighter';
+    for (let j = 0; j < nGW; j++) {
+      const q = j * 4; if (!mproj(GWP[q], GWP[q + 1], GWP[q + 2])) continue;
+      const f = GWP[q + 3]; X2.globalAlpha = aGW * min(1, 0.1 + 0.7 * f) * clamp(1.6 - 0.6 * PJ[2] / mD, 0.25, 1); X2.fillStyle = f > 0.75 ? '#ffd9a0' : f > 0.45 ? '#ff9fd6' : '#9c86ff';
+      X2.fillRect(PJ[0], PJ[1], ps, ps);
+      if (mode === 3 && f > 0.3) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2); if (dd < bd) { bd = dd; bs = j; } }
+    }
+    X2.globalCompositeOperation = 'source-over';
+  }
+  // the galaxy
+  if (aGal > 0.01) for (let j = 0; j < nGP; j++) {
+    const q = j * 4; if (!mproj(GP[q], GP[q + 1], GP[q + 2])) continue;
+    const c = GP[q + 3]; X2.globalAlpha = aGal * (c === 3 ? 0.35 : c === 2 ? 0.95 : 0.7); X2.fillStyle = GCOL[c]; X2.fillRect(PJ[0], PJ[1], (c === 2 ? 2 : 1.3) * dpr, (c === 2 ? 2 : 1.3) * dpr);
+    if (mode === 1) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2); if (dd < bd) { bd = dd; bs = j; } }
+  }
+  // the stars around
   if (aSt > 0.01) for (let j = 0; j < nMS; j++) {
     const q = j * 5; if (!mproj(MS[q], MS[q + 1], MS[q + 2])) continue;
     const s = max(1.2, min(5, 9 / PJ[2])) * dpr; X2.globalAlpha = aSt * min(1, 14 / PJ[2] + 0.35); X2.fillStyle = SCOL[MS[q + 3] | 0] || '#fff';
     X2.fillRect(PJ[0] - s / 2, PJ[1] - s / 2, s, s);
-    const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2); if (dd < bd && aSt > 0.4) { bd = dd; bs = j; }
+    if (mode === 0) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2); if (dd < bd && aSt > 0.4) { bd = dd; bs = j; } }
   }
-  if (bs !== sel) { sel = bs; if (sel >= 0) { const c = sel * 3, x = MC[c], y = MC[c + 1], z = MC[c + 2], here0 = x === sysX && y === sysY && z === sysZ; selTxt = (x || y || z ? nameOf(x, y, z, 9) : 'The home sun') + ', ' + KIND[MS[sel * 5 + 4]] + (here0 ? ' · this system' : ' · ' + howFar(hypot(MS[sel * 5], MS[sel * 5 + 1], MS[sel * 5 + 2]) * SYS) + ' · click to travel'); } }
-  // the galaxy, then the web
-  if (aGal > 0.01) for (let j = 0; j < GN; j++) {
-    if (!mproj(GP[j * 4], GP[j * 4 + 1], GP[j * 4 + 2])) continue;
-    X2.globalAlpha = aGal * (GP[j * 4 + 3] ? 0.55 : 0.8); X2.fillStyle = GCOL[GP[j * 4 + 3]]; X2.fillRect(PJ[0], PJ[1], 1.4 * dpr, 1.4 * dpr);
+  // what is picked, in words (worked out again only when it changes)
+  if (bs !== sel || mode !== selM) {
+    sel = bs; selM = mode; selTxt = '';
+    if (sel >= 0 && mode === 0) { const c = sel * 3, x = MC[c], y = MC[c + 1], z = MC[c + 2], here0 = x === sysX && y === sysY && z === sysZ; selTxt = (x || y || z ? nameOf(x, y, z, 9) : 'The home sun') + ', ' + KIND[MS[sel * 5 + 4]] + (here0 ? ' · this system' : ' · ' + howFar(hypot(MS[sel * 5], MS[sel * 5 + 1], MS[sel * 5 + 2]) * SYS) + ' · click to travel'); }
+    if (sel >= 0 && mode === 1) { const q = sel * 4; selTxt = regionOf(round(CAMU[0] / SYS + GP[q]), round(CAMU[1] / SYS + GP[q + 1]), round(CAMU[2] / SYS + GP[q + 2])) + ' of ' + mgName + ' · ' + howFar(hypot(GP[q], GP[q + 1], GP[q + 2]) * SYS) + ' · click to travel'; }
+    if (sel >= 0 && mode === 2) { const q = sel * 6, c = sel * 3; selTxt = galName(WC[c], WC[c + 1], WC[c + 2]).replace(/^t/, 'T') + ', ' + GKIND[WG[q + 4]] + ' · ' + howFar(hypot(WG[q], WG[q + 1], WG[q + 2]) * SYS) + ' · click to travel'; }
+    if (sel >= 0 && mode === 3) { const q = sel * 4, f = GWP[q + 3]; selTxt = (f > 0.75 ? 'A supercluster' : 'A thread of galaxies') + ' · ' + howFar(hypot(GWP[q], GWP[q + 1], GWP[q + 2]) * SYS) + ' · click to travel'; }
   }
-  if (aWeb > 0.01) {
-    X2.globalAlpha = aWeb * 0.12; X2.strokeStyle = '#b9a2ff'; X2.lineWidth = dpr; X2.beginPath();
-    for (let l = 0; l < WL.length; l += 2) { if (!mproj(WN[WL[l] * 3], WN[WL[l] * 3 + 1], WN[WL[l] * 3 + 2])) continue; const x0 = PJ[0], y0 = PJ[1]; if (!mproj(WN[WL[l + 1] * 3], WN[WL[l + 1] * 3 + 1], WN[WL[l + 1] * 3 + 2])) continue; X2.moveTo(x0, y0); X2.lineTo(PJ[0], PJ[1]); }
-    X2.stroke(); X2.fillStyle = '#d8ccff';
-    for (let j = 0; j < nWP; j++) { if (!mproj(WP[j * 3], WP[j * 3 + 1], WP[j * 3 + 2])) continue; X2.globalAlpha = aWeb * 0.6; X2.fillRect(PJ[0], PJ[1], 1.3 * dpr, 1.3 * dpr); }
-  }
-  // you are here; what is picked; the scale; the keys
+  // you are here; what is picked; the scale; where you are; the keys
   X2.globalAlpha = a; X2.strokeStyle = '#ffe6a8'; X2.lineWidth = 1.5 * dpr;
   X2.beginPath(); X2.arc(W2 / 2, H2 / 2, 7 * dpr, 0, TAU); X2.stroke();
   X2.font = `${12 * dpr}px ui-monospace,Consolas,monospace`; X2.textAlign = 'center'; X2.fillStyle = '#f6efff';
-  if (sel >= 0 && aSt > 0.4 && mproj(MS[sel * 5], MS[sel * 5 + 1], MS[sel * 5 + 2])) {
-    const s = 10 * dpr; X2.strokeStyle = '#ffe6a8'; X2.strokeRect(PJ[0] - s, PJ[1] - s, 2 * s, 2 * s); X2.fillText(selTxt, PJ[0], PJ[1] - s - 6 * dpr);
+  if (sel >= 0) {
+    const ok = mode === 0 ? mproj(MS[sel * 5], MS[sel * 5 + 1], MS[sel * 5 + 2]) : mode === 1 ? mproj(GP[sel * 4], GP[sel * 4 + 1], GP[sel * 4 + 2]) : mode === 2 ? mproj(WG[sel * 6], WG[sel * 6 + 1], WG[sel * 6 + 2]) : mproj(GWP[sel * 4], GWP[sel * 4 + 1], GWP[sel * 4 + 2]);
+    if (ok) { const s = 10 * dpr; X2.strokeStyle = '#ffe6a8'; X2.strokeRect(PJ[0] - s, PJ[1] - s, 2 * s, 2 * s); X2.fillText(selTxt, PJ[0], PJ[1] - s - 6 * dpr); }
   }
-  const lv = mD < 1.5 ? 0 : mD < 600 ? 1 : mD < 3e5 ? 2 : 3;
-  for (let k = 0; k < 4; k++) { X2.globalAlpha = a * (k === lv ? 1 : 0.35); X2.fillText(LEVELS[k], W2 / 2 + (k - 1.5) * 150 * dpr, 34 * dpr); }
-  X2.globalAlpha = a * 0.7; X2.fillText('mouse turns · wheel or W S zoom · click or Enter travels to the picked star · N closes', W2 / 2, H2 - 24 * dpr);
+  const lv = mD < 1.5 ? 0 : mD < 450 ? 1 : mD < 1.5e5 ? 2 : mD < 4e6 ? 3 : 4;
+  for (let k = 0; k < 5; k++) { X2.globalAlpha = a * (k === lv ? 1 : 0.35); X2.fillText(LEVELS[k], W2 / 2 + (k - 2) * 150 * dpr, 34 * dpr); }
+  // a scale bar: a round number of light-years about 120 px long at the depth of the middle of the map
+  const u = 120 * dpr * mD / (ovH * 0.9) * SYS / 1e7, p10 = Math.pow(10, floor(Math.log10(u))), nice = u / p10 < 2 ? p10 : u / p10 < 5 ? 2 * p10 : 5 * p10, bw = nice / u * 120 * dpr;
+  X2.globalAlpha = a * 0.7; X2.strokeStyle = '#f6efff'; X2.lineWidth = dpr; X2.beginPath(); X2.moveTo(24 * dpr, H2 - 52 * dpr); X2.lineTo(24 * dpr + bw, H2 - 52 * dpr); X2.moveTo(24 * dpr, H2 - 56 * dpr); X2.lineTo(24 * dpr, H2 - 48 * dpr); X2.moveTo(24 * dpr + bw, H2 - 56 * dpr); X2.lineTo(24 * dpr + bw, H2 - 48 * dpr); X2.stroke();
+  X2.textAlign = 'start'; X2.fillText(nice < 1 ? (nice * 63241 | 0).toLocaleString('en') + ' times the sun\'s distance' : howFar(nice * 1e7), 24 * dpr, H2 - 62 * dpr); X2.textAlign = 'center';
+  X2.globalAlpha = a * 0.75; X2.fillText(mapWhere, W2 / 2, 56 * dpr);
+  X2.globalAlpha = a * 0.7; X2.fillText('mouse turns · wheel or W S zoom · click or Enter travels to what is picked · N closes', W2 / 2, H2 - 24 * dpr);
   X2.textAlign = 'start';
 }
-function openMap() { if (mapOn) return; buildStars(); mapOn = true; release(); if (mapK < 0.05) { lD = Math.log(0.05); myaw = F[YAW]; mpit = 0.45; } mapZ = 30; sel = -1; }
+function openMap() {
+  if (mapOn) return;
+  here(); galList(); buildStars(); buildGal(); buildWeb();
+  const G = nGL ? GL : null;
+  const wB = webB(round(mcx / GW), round(mcy / GW), round(mcz / GW)), onW = wB < 0.02 ? 'at the edge of a great void' : wB < 0.3 ? 'on a wall of galaxies' : wB < 0.75 ? 'on a thread of the cosmic web' : 'in a supercluster';
+  mapWhere = (glIn > 0.01 && G ? `you are in ${regionOf(mcx, mcy, mcz)} of ${galName(G[13], G[14], G[15])}, ${GKIND[G[4]] === 'elliptical' ? 'an' : 'a'} ${GKIND[G[4]]} galaxy` : 'you are between the galaxies') + ', ' + onW;
+  mapOn = true; release(); if (mapK < 0.05) { lD = Math.log(0.05); myaw = F[YAW]; mpit = 0.45; } mapZ = 30; sel = -1;
+}
 function closeMap() { mapOn = false; mapIn = mapOut = mapL = mapR = 0; }
 function mapGo() {
   if (sel < 0) return;
-  const c = sel * 3; AP[0] = 2; AP[1] = MC[c]; AP[2] = MC[c + 1]; AP[3] = MC[c + 2]; apName = selTxt.split(' · ')[0]; apS = 0;
+  if (selM === 0) { const c = sel * 3; AP[0] = 2; AP[1] = MC[c]; AP[2] = MC[c + 1]; AP[3] = MC[c + 2]; }
+  else if (selM === 1) {
+    // the star nearest the picked place
+    const q = sel * 4, x0 = round(CAMU[0] / SYS + GP[q]), y0 = round(CAMU[1] / SYS + GP[q + 1]), z0 = round(CAMU[2] / SYS + GP[q + 2]);
+    let found = false;
+    for (let r = 0; r < 6 && !found; r++) for (let z = -r; z <= r && !found; z++) for (let y = -r; y <= r && !found; y++) for (let x = -r; x <= r && !found; x++) {
+      if (max(abs(x), abs(y), abs(z)) !== r) continue;
+      starOf(x0 + x, y0 + y, z0 + z, STB, 0); if (STB[3]) { AP[0] = 2; AP[1] = x0 + x; AP[2] = y0 + y; AP[3] = z0 + z; found = true; }
+    }
+    if (!found) return;
+  } else if (selM === 2) { const c = sel * 3; AP[0] = 4; AP[1] = WC[c]; AP[2] = WC[c + 1]; AP[3] = WC[c + 2]; }
+  else {
+    // the galaxy nearest the picked place on the great web
+    const q = sel * 4, a0 = round((CAMU[0] / SYS + GWP[q]) / GW), b0 = round((CAMU[1] / SYS + GWP[q + 1]) / GW), c0 = round((CAMU[2] / SYS + GWP[q + 2]) / GW);
+    let found = false;
+    for (let r = 0; r < 5 && !found; r++) for (let z = -r; z <= r && !found; z++) for (let y = -r; y <= r && !found; y++) for (let x = -r; x <= r && !found; x++) {
+      if (max(abs(x), abs(y), abs(z)) !== r) continue;
+      galaxyOf(a0 + x, b0 + y, c0 + z, GG); if (GG[4]) { AP[0] = 4; AP[1] = a0 + x; AP[2] = b0 + y; AP[3] = c0 + z; found = true; selTxt = galName(a0 + x, b0 + y, c0 + z).replace(/^t/, 'T'); }
+    }
+    if (!found) return;
+  }
+  apName = selTxt.split(' · ')[0]; apS = 0;
   closeMap();
 }
 
@@ -330,8 +436,9 @@ function navPre(dt) {
   // the map opens and closes smoothly, drawing back from the view and closing in on it again
   mapK += ((mapOn ? 1 : 0) - mapK) * (1 - Math.exp(-dt * 3.5)); if (!mapOn && mapK < 0.003) mapK = 0;
   if (mapOn || mapK > 0) {
+    if (mapOn && mD > 2e5) buildGreat(6000);
     myaw += mdx * 0.004 + (mapR - mapL) * dt * 1.2; mpit = clamp(mpit + mdy * 0.004, -1.45, 1.45); mdx = mdy = 0;
-    mapZ = clamp(mapZ * Math.exp((mapOut - mapIn) * dt * 2.2), 0.02, 9e6);
+    mapZ = clamp(mapZ * Math.exp((mapOut - mapIn) * dt * 2.8), 0.02, 6e7);
     lD += ((mapOn ? Math.log(mapZ) : Math.log(0.04)) - lD) * (1 - Math.exp(-dt * 2.6)); mD = Math.exp(lD);
   }
   // fast travel streaks the view and widens it a little; the close-up narrows it

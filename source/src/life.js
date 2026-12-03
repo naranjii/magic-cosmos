@@ -297,7 +297,8 @@ function panel(i) {
     }
   } else {
     const home = !sysX && !sysY && !sysZ;
-    h += `<p class=nt>${home ? 'The home system' : nameOf(sysX, sysY, sysZ, 9)}, ${KIND[sysT]}. O draws its orbits over the view; N opens the far map.</p><table>`;
+    const gk = nGL ? GKIND[GL[4]] : '';
+    h += `<p class=nt>${home ? 'The home system' : nameOf(sysX, sysY, sysZ, 9)}, ${KIND[sysT]}, in ${regionOf(sysX, sysY, sysZ)}${nGL && glIn > 0.01 ? ` of ${galName(GL[13], GL[14], GL[15])}, ${gk === 'elliptical' ? 'an' : 'a'} ${gk} galaxy` : ''}. O draws its orbits over the view; N opens the far map.</p><table>`;
     for (let k = 0, q = 0; k < nBody; k++, q += 16) {
       const ty = BODY[q + 4]; if (ty === 4) continue;
       const nm = ty === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9)) : ty === 3 ? 'moon' : home && k === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + k);
