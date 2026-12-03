@@ -64,8 +64,8 @@ const tNoise = tex(64, 64, 'r8unorm', TU.TEXTURE_BINDING | TU.COPY_DST, { d: 64 
 }
 const NEB = LV > 1 ? 384 : 1024, tNeb = device.createTexture({ size: [NEB, NEB, 6], format: HDR, usage: TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING });
 
-const UB = new Float32Array(476), UBS = new Float32Array(476);
-const ubo = device.createBuffer({ size: 1904, usage: BU.UNIFORM | BU.COPY_DST }), uboS = device.createBuffer({ size: 1904, usage: BU.UNIFORM | BU.COPY_DST });
+const UB = new Float32Array(868), UBS = new Float32Array(868);
+const ubo = device.createBuffer({ size: 3472, usage: BU.UNIFORM | BU.COPY_DST }), uboS = device.createBuffer({ size: 3472, usage: BU.UNIFORM | BU.COPY_DST });
 const WT = new Float32Array(4), uboW = device.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
 
 const VF = SS.VERTEX | SS.FRAGMENT;
@@ -137,6 +137,57 @@ const pBub = scenePipe(mSpr, 'vsBub', 'fsBub', [ibBub], { strip: true, blend: { 
 const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
 const pSnow = scenePipe(mSpr, 'vsSnow', 'fsSnow', [ibSnow], { strip: true, blend: ADD });
 const pAur = scenePipe(mSpr, 'vsAur', 'fsAur', [], { strip: true, blend: ADD });
+const pWeed = scenePipe(mod(W_WEED()), 'vs', 'fs', [], { strip: true });
+// ground cover and animals. Each is drawn from one small mesh of tubes (6 sides, height 0 to 1) and balls (80 faces)
+// that the vertex shader pulls into shape; the 4th byte beside the normal says which part a vertex belongs to.
+// Plants: a trunk and four balls. Animals: three balls (body, head, shell or wool), then neck, tail and six legs.
+const mkKit = (parts, div) => {
+  const P = [], I = [];
+  const t = (1 + sqrt(5)) / 2, nrm = (v) => { const l = hypot(v[0], v[1], v[2]); return [v[0] / l, v[1] / l, v[2] / l]; };
+  const V = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]].map(nrm);
+  const F0 = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
+  const mid = new Map(), mp = (a, b) => { const k = a < b ? a * 64 + b : b * 64 + a; if (!mid.has(k)) { mid.set(k, V.length); V.push(nrm([V[a][0] + V[b][0], V[a][1] + V[b][1], V[a][2] + V[b][2]])); } return mid.get(k); };
+  const F1 = []; for (const [a, b, c] of F0) { const ab = mp(a, b), bc = mp(b, c), ca = mp(c, a); F1.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]); }
+  parts.forEach((kind, l) => {
+    const base = P.length / 7, a = l / div;
+    if (kind) { for (const v of V) P.push(v[0], v[1], v[2], v[0], v[1], v[2], a); for (const f of F1) I.push(base + f[0], base + f[1], base + f[2]); }
+    else {
+      for (let r = 0; r < 4; r++) for (let q = 0; q < 6; q++) { const g = q * TAU / 6; P.push(cos(g), r / 3, sin(g), cos(g), 0, sin(g), a); }
+      for (let r = 0; r < 3; r++) for (let q = 0; q < 6; q++) { const u = base + r * 6 + q, w = base + r * 6 + (q + 1) % 6; I.push(u, u + 6, w, w, u + 6, w + 6); }
+    }
+  });
+  const n = P.length / 7, ab = new ArrayBuffer(n * 16), f = new Float32Array(ab), b = new Int8Array(ab);
+  for (let k = 0; k < n; k++) {
+    f[k * 4] = P[k * 7]; f[k * 4 + 1] = P[k * 7 + 1]; f[k * 4 + 2] = P[k * 7 + 2];
+    b[k * 16 + 12] = P[k * 7 + 3] * 127; b[k * 16 + 13] = P[k * 7 + 4] * 127; b[k * 16 + 14] = P[k * 7 + 5] * 127; b[k * 16 + 15] = round(P[k * 7 + 6] * 127);
+  }
+  return { v: new Uint8Array(ab), i: new Uint32Array(I) };
+};
+const KIT = mkKit([0, 1, 1, 1, 1], 8), KIT2 = mkKit([1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0], 16);
+const vbKit2 = buf(KIT2.v, BU.VERTEX), ibKit2 = buf(KIT2.i, BU.INDEX), NKIT2 = KIT2.i.length;
+const vbKit = buf(KIT.v, BU.VERTEX), ibKit = buf(KIT.i, BU.INDEX), NKIT = KIT.i.length;
+// what grows in each cell of the two fields (see W_BAKE): height of the ground, kind (-1: nothing), size, turn
+const tFl = [0, 1].map(() => tex(128, 128, 'rgba32float', TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING | TU.COPY_SRC));
+const bglF = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: SS.VERTEX, texture: { sampleType: 'unfilterable-float' } }] });
+const bgFl = tFl.map((t) => device.createBindGroup({ layout: bglF, entries: [{ binding: 0, resource: t.createView() }] }));
+const passBake = tFl.map((t) => ({ colorAttachments: [{ view: t.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, -1, 0, 0] }] }));
+const mBake = mod(W_BAKE), mFlora = mod(W_FLORA()), plF = device.createPipelineLayout({ bindGroupLayouts: [bgl0, bglF] });
+const pBake = [5.5, 22].map((CS) => device.createRenderPipeline({ layout: pl0, vertex: { module: mBake, entryPoint: 'vs' },
+  fragment: { module: mBake, entryPoint: 'fs', constants: { CS }, targets: [{ format: 'rgba32float' }] } }));
+// the animals: what each one is and the ground under it (see fsB)
+const tBe = tex(128, 64, 'rgba32float', TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING | TU.COPY_SRC);
+const bgBe = device.createBindGroup({ layout: bglF, entries: [{ binding: 0, resource: tBe.createView() }] });
+const passBakeB = { colorAttachments: [{ view: tBe.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, -1, 0, 0] }] };
+const pBakeB = device.createRenderPipeline({ layout: pl0, vertex: { module: mBake, entryPoint: 'vs' }, fragment: { module: mBake, entryPoint: 'fsB', targets: [{ format: 'rgba32float' }] } });
+const pBeast = device.createRenderPipeline({ layout: plF, vertex: { module: mFlora, entryPoint: 'vsB', buffers: [vbSolid] },
+  fragment: { module: mFlora, entryPoint: 'fs', targets: [{ format: HDR }] }, primitive: { topology: 'triangle-list', cullMode: 'none' },
+  depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' }, multisample: { count: AA } });
+const pBugs = scenePipe(mod(W_BUGS()), 'vs', 'fs', [], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } } });
+const pFlora = [5.5, 22].map((CS) => device.createRenderPipeline({ layout: plF, vertex: { module: mFlora, entryPoint: 'vs', buffers: [vbSolid], constants: { CS } },
+  fragment: { module: mFlora, entryPoint: 'fs', targets: [{ format: HDR }] }, primitive: { topology: 'triangle-list', cullMode: 'none' },
+  depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' }, multisample: { count: AA } }));
+const pRain = scenePipe(mSpr, 'vsRain', 'fsRain', [ibSnow], { strip: true, blend: ADD });
+const pPlume = scenePipe(mSpr, 'vsPlume', 'fsPlume', [], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
 // leaves of the sky islands are seen from much further off
 const pLeafA = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 9, FAR: 420 } }), pLeafB = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 5, FAR: 420 } });
 const pLeafC = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3, FAR: 420 } }), pLeafG = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3, FAR: 170 } });
@@ -340,6 +391,7 @@ const ibChunk = Wd.chunks.map((c) => buf(c.data, BU.VERTEX)), ibProp = Wd.props.
 const ibBig = buf(new Uint8Array(Wd.big.buf), BU.VERTEX), ibBigF = buf(new Uint8Array(Wd.bigF.buf), BU.VERTEX), ibSmall = buf(new Uint8Array(Wd.small.buf), BU.VERTEX);
 const ibFish = buf(Wd.fish, BU.VERTEX), ibManta = buf(Wd.mantas, BU.VERTEX), ibBubbles = buf(Wd.bubbles, BU.VERTEX), ibSnowB = buf(Wd.snow, BU.VERTEX);
 const ibGl = buf(Wd.glints, BU.VERTEX), nGl = Wd.glints.length / 8;
+const ibLakeFish = buf(LFISH, BU.VERTEX), ibLakeRay = buf(LRAY, BU.VERTEX);
 const ibSky = buf(Wd.sky.data, BU.VERTEX), ibSkyBig = buf(new Uint8Array(Wd.skyBig.buf), BU.VERTEX), ibSkySmall = buf(new Uint8Array(Wd.skySmall.buf), BU.VERTEX);
 const ibSkyGl = buf(Wd.skyGl, BU.VERTEX), nSkyGl = Wd.skyGl.length / 8, ibSkyManta = buf(Wd.skyMantas, BU.VERTEX), nSkyManta = Wd.skyMantas.length / 8, ibSkyFish = buf(Wd.skyFish, BU.VERTEX), nSkyFish = Wd.skyFish.length / 8;
 const nFish = Wd.fish.length / 8, nManta = Wd.mantas.length / 8, nBub = Wd.bubbles.length / 8, nSnow = Wd.snow.length / 4;
@@ -446,7 +498,7 @@ if (hasTS) {
 // ---------------------------------------------------------------- frame
 let hud = false;
 let kf = 0, kb = 0, kl = 0, kr = 0, ku = 0, kd = 0, ks = 0, mdx = 0, mdy = 0, lkx = 0, lky = 0, l2x = 0, l2y = 0, hN = 0, hMax = 0, hMin = 1e9, hPer = 1e9, hLate = 0, hTot = 0, tId = -1, tN = 0, tx0 = 0, ty0 = 0, tx = 0, ty = 0;
-const TANH = 0.6, NEAR = 0.1, EXPO = 0.62, RAYS = 0.54;
+let TANH = 0.6; const NEAR = 0.1, EXPO = 0.62, RAYS = 0.54;
 const submitList = [null];
 const rowOrd = new Uint8Array(CELLS);
 // Draws the cells of a cell-sorted buffer that are in view and within [minD, maxD) (scaled by `det`, but not for the
@@ -502,7 +554,8 @@ function render() {
   spaceUniforms(m);
   // sea: the camera is in a sea (every planet has one where its map begins); home: on the home planet, low enough for
   // its islands, belt and aurora to be worth drawing; ground: low enough for the land grids
-  const sea = cy < 0.5, home = m[89] > 0 && cy < 30000, ground = cy < 2.5 * m[76];
+  // (the land is not drawn from inside the home sea: its reef walls hide everything beyond)
+  const sea = cy < 0.5, home = m[93] > 0 && cy < 30000, ground = cy < 2.5 * m[76] && !(cy < 0 && cx * cx + cz * cz < 30625);
   Q.writeBuffer(ubo, 0, UB);
   WT[0] = F[TIME]; Q.writeBuffer(uboW, 0, WT);
 
@@ -515,6 +568,10 @@ function render() {
   // animated water texture + mips
   let r = e.beginRenderPass(waterPass[0]); r.setPipeline(pWater); r.setBindGroup(0, bgWater); r.draw(3); r.end();
   for (let i = 1; i < 5; i++) { r = e.beginRenderPass(waterPass[i]); r.setPipeline(pMip16); r.setBindGroup(0, waterBG[i - 1]); r.draw(3); r.end(); }
+  // what grows around the camera, worked out anew each frame
+  const alive = ground && cy > 0.5 && cy < 5000, flora = alive && (m[95] & 31) > 0, beasts = ground && cy < 1500 && m[95] >= 32;
+  if (beasts) { r = e.beginRenderPass(passBakeB); r.setPipeline(pBakeB); r.setBindGroup(0, bg0); r.draw(3); r.end(); }
+  if (flora) for (let i = 0; i < 2; i++) { r = e.beginRenderPass(passBake[i]); r.setPipeline(pBake[i]); r.setBindGroup(0, bg0); r.draw(3); r.end(); }
   // scene
   r = e.beginRenderPass(passScene);
   r.setBindGroup(0, bg0);
@@ -552,7 +609,14 @@ function render() {
     r.setPipeline(pLeafC); drawCells(r, b.start, b.lo, b.hi, 5, false, 6, 100, 440);
     r.setPipeline(pLeafG); r.setVertexBuffer(0, ibSkySmall); drawCells(r, s.start, s.lo, s.hi, 1.5, false, 6, 0, 180);
   }
-  if (sea) { r.setPipeline(pSurf); r.draw(4); } else if (ground) {
+  if (sea) {
+    // kelp in the lakes and seas beyond the home reef
+    if (cy < 0 && cx * cx + cz * cz > 30625) { r.setPipeline(pWeed); r.draw(16, 5184); }
+    r.setPipeline(pSurf); r.draw(4);
+    if (nLR) { r.setPipeline(pManta); r.setVertexBuffer(1, ibLakeRay); r.setIndexBuffer(ibMesh, 'uint32'); r.setVertexBuffer(0, vbMesh); r.drawIndexed(MANTA.ib.length, nLR, MANTA.i0, MANTA.v0, 0); }
+    if (nLF) { r.setPipeline(pFish); r.setVertexBuffer(1, ibLakeFish); r.setIndexBuffer(ibMesh, 'uint32'); r.setVertexBuffer(0, vbMesh); r.drawIndexed(FISH.ib.length, nLF, FISH.i0, FISH.v0, 0); }
+  }
+  if (ground) {
     // the land: the finest grid whole, then each coarser ring with its hole over the grid inside it
     r.setPipeline(pLand); r.setIndexBuffer(ibLand, 'uint32'); r.drawIndexed(LANDN, 1, 0, 0, 0);
     for (let k = 1, s = 4; k < 9; k++, s *= 2) {
@@ -560,6 +624,11 @@ function render() {
       r.drawIndexed(LANDR, 1, LANDN + v * LANDR, 0, k);
     }
   }
+  if (flora) {
+    r.setVertexBuffer(0, vbKit); r.setIndexBuffer(ibKit, 'uint32');
+    for (let i = 0; i < 2; i++) { r.setPipeline(pFlora[i]); r.setBindGroup(1, bgFl[i]); r.drawIndexed(NKIT, 16384); }
+  }
+  if (beasts) { r.setVertexBuffer(0, vbKit2); r.setIndexBuffer(ibKit2, 'uint32'); r.setPipeline(pBeast); r.setBindGroup(1, bgBe); r.drawIndexed(NKIT2, 4096); }
   r.setPipeline(pBack); r.draw(4);
   if (!sea && home) {
     r.setPipeline(pGl); r.setVertexBuffer(0, ibSkyGl); r.draw(4, nSkyGl);
@@ -569,7 +638,11 @@ function render() {
     r.setPipeline(pBub); r.setVertexBuffer(0, ibBubbles); r.draw(4, nBub);
     r.setPipeline(pGl); r.setVertexBuffer(0, ibGl); r.draw(4, nGl);
   }
+  if (alive && cy < 300 && m[867] > 0) { r.setPipeline(pBugs); r.draw(4, 2304); }
   if (cy < 20000) { r.setPipeline(pSnow); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow); }
+  // weather and the ground's own fire and steam
+  if (!sea && m[90] > 0.02) { r.setPipeline(pRain); r.setVertexBuffer(0, ibSnowB); r.draw(4, (nSnow * m[90]) | 0); }
+  if (!sea && nGY) { r.setPipeline(pPlume); r.draw(4, nGY * 160); }
   r.end();
   // light shafts
   r = e.beginRenderPass(passRays); r.setPipeline(pRays); r.setBindGroup(0, bgRays); r.draw(3); r.end();
@@ -620,6 +693,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dtr = now - F[LAST]; F[LAST] = now;
   let dt = dtr / 1000; if (dt > 0.1) dt = 0.1; else if (!(dt > 0)) dt = 0;
+  navPre(dt);
   // Dynamic resolution for 60 fps: every second (0.4 s behind the menu) scale the load by k
   if (dtr < 1e3 && (dynT += dtr) > 0 && (dynN++, dynT > (menu ? 400 : 1000))) {
     const a = dynT / dynN, g = dynGN ? dynG / dynGN : 0; let k = 1;
@@ -647,7 +721,7 @@ function frame(now) {
       lkx += jx * 1.5 * dt; lky += jy * dt;
     }
     // mouse look through two cascaded low-pass stages
-    const kq = 1 - exp(-dt * 30); lkx += mdx * 0.0022; lky += mdy * 0.0022; mdx = 0; mdy = 0;
+    const kq = 1 - exp(-dt * 30); lkx += mdx * 0.0037 * TANH; lky += mdy * 0.0037 * TANH; mdx = 0; mdy = 0;
     const ax = lkx * kq, ay = lky * kq; lkx -= ax; lky -= ay; l2x += ax; l2y += ay;
     const dyw = l2x * kq, dpt = l2y * kq; l2x -= dyw; l2y -= dpt;
     // the bodies move, and the camera may pass to another system or planet (space.js); nb: how far the nearest surface is
@@ -659,8 +733,10 @@ function frame(now) {
     // you go, and you slow down again as you arrive. Between stars that is a few thousand km a second.
     let sa = 1 + F[CY] / 70; sa = sa < 1 ? 1 : sa > 6 ? 6 : sa;
     if (F[CY] > 1400) { sa = 6 * pow(nb / 1400, 1.3); if (sa < 3) sa = 3; }
-    const sp = (ks || tN > 1 ? 26 : 7) * sa, k = 1 - exp(-dt * 4.5), mf = tId >= 0 ? 0.7 : kf - kb, mr = kr - kl, mu = ku - kd, cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
+    const sp = (ks || tN > 1 ? 26 : 7) * sa * (mB ? 4 : 1), k = 1 - exp(-dt * 4.5), mf = tId >= 0 ? 0.7 : kf - kb, mr = kr - kl, mu = ku - kd, cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
     let vx = F[VX] + ((sy * cp * mf + cw * mr) * sp - F[VX]) * k, vy = F[VY] + ((sin(pitch) * mf + mu) * sp - F[VY]) * k, vz = F[VZ] + ((-cw * cp * mf + sy * mr) * sp - F[VZ]) * k;
+    // fast travel steers instead of the keys (nav.js)
+    if (pilot(dt)) { vx = F[VX]; vy = F[VY]; vz = F[VZ]; yaw = F[YAW]; pitch = F[PIT]; }
     let x, y, z, rad = 1e9;
     if (bound < 0) {
       // free in space: the camera's frame is space itself. Its "height" is how far the nearest thing is
@@ -673,12 +749,12 @@ function frame(now) {
       // keep the true speed
       const hk = Rb / (Rb + (F[CY] > 0 ? F[CY] : 0));
       x = F[CX] + vx * dt * hk; y = F[CY] + vy * dt; z = F[CZ] + vz * dt;
-      // the reef holds the swimmer in, and keeps the flyer from diving in outside it
+      // the reef holds the swimmer in the home sea, and its rim keeps out who comes from outside. Beyond it every lake
+      // and sea can be swum in, down to its bed; ice and lava are solid, and so is the land
       rad = sqrt(x * x + z * z);
-      if (rad > 150 && y < 1) { if (F[CX] * F[CX] + F[CZ] * F[CZ] <= 22801 && F[CY] < 1) { x *= 150 / rad; z *= 150 / rad; } else y = 1; }
-      if (y < -52) y = -52;
-      // the land is solid
-      if (rad > 165 && y < 1500) { const gh = landH(x, z) + 1.7; if (y < gh) y = gh; }
+      if (rad > 150 && y < 1 && F[CX] * F[CX] + F[CZ] * F[CZ] <= 22801 && F[CY] < 1) { x *= 150 / rad; z *= 150 / rad; }
+      else if (rad >= 150 && rad < 180 && y < 5.7) y = 5.7;
+      else if (rad >= 180 && y < 1500) { const fl = floorAt(x, z) + 1.7; if (y < fl) y = fl; }
     }
     if ((y > 0) !== (F[CY] > 0)) F[WET] = 1;
     F[WET] = F[WET] > dt ? F[WET] - dt : 0;
@@ -688,7 +764,7 @@ function frame(now) {
     // once around the planet the flat map repeats
     else { F[CX] = x > PERb / 2 ? x - PERb : x < -PERb / 2 ? x + PERb : x; F[CY] = y; F[CZ] = z > PERb / 2 ? z - PERb : z < -PERb / 2 ? z + PERb : z; }
   }
-  render();
+  render(); navPost(dt);
   if (hud) {
     hN++; if (dtr > hMax) hMax = dtr; if (dtr < hMin) hMin = dtr; if (dtr > hPer * 1.5) { hLate++; hTot++; }
     F[HUDT] += dtr / 1000;
@@ -698,11 +774,13 @@ function frame(now) {
 
 // ---------------------------------------------------------------- input
 const key = (e, v) => {
+  if (NAV && navKey(e, v)) return; // (nav.js: not before it has run)
   switch (e.code) {
     case 'KeyW': kf = v; break; case 'KeyS': kb = v; break; case 'KeyA': kl = v; break; case 'KeyD': kr = v; break;
     case 'KeyE': ku = v; break; case 'KeyQ': kd = v; break; case 'ShiftLeft': case 'ShiftRight': ks = v; break;
     default: if (v && !e.repeat) {
       if (e.code === 'KeyH') { hud = !hud; hTot = 0; hPer = 1e9; info.textContent = ''; }
+      else if (e.code === 'KeyI') { surv = !surv; $('v').textContent = ''; svHTML = ''; }
       else if (e.code === 'KeyM') mute();
       else if (e.code === 'Escape') ui(true);
       else if (/^Digit\d/.test(e.code)) pose(POSES[(e.code.charCodeAt(5) - 39) % 10]);
@@ -746,7 +824,15 @@ const go = () => {
   if (mob) document.documentElement.requestFullscreen?.()?.then(() => screen.orientation.lock('landscape')).catch(() => 0);
   if (!mob) capture();
 };
-setInterval(() => { $('t').textContent = menu ? '' : label(); }, 250);
+// the survey (I): the planet the camera is on, or the nearest one
+let surv = false;
+let svHTML = '';
+setInterval(() => {
+  $('t').textContent = menu ? '' : sayAhead();
+  if (surv) { here(); const np = bound >= 0 ? bound : nearestPlanet(), h = np >= 0 ? panel(np) : ''; if (h !== svHTML) $('v').innerHTML = svHTML = h; }
+}, 250);
+setInterval(() => ecology(F[TIME]), 1000);
+setInterval(() => { if (scanGround()) { if (nLF) Q.writeBuffer(ibLakeFish, 0, LFISH); if (nLR) Q.writeBuffer(ibLakeRay, 0, LRAY); } }, 500);
 bDive.onclick = go; $('o').onclick = () => ui(true);
 // detail buttons: the current level is lit, the others reload the page with theirs
 $('q').querySelectorAll('button').forEach((b, i) => { if (i === 2 - LV) b.className = 'on'; else b.onclick = () => { keep('cosmos', 2 - i); location.reload(); }; });

@@ -112,6 +112,39 @@ svg { width: 1.5em; height: 1.5em; fill: currentColor; }
 }
 .g #o { display: flex; }
 .p #o { display: none; }
+/* the survey of a planet (I): a header, tabs, one tab's content, the keys */
+#v { position: absolute; right: 1.2em; top: 3.4em; width: 26em; max-height: calc(100% - 7em); overflow: auto; padding: .9em 1.1em; border-radius: .7em; background: #0a0618d9; box-shadow: inset 0 0 0 1px #d6b8ff33, 0 .5em 2em #0008; font-size: .8em; line-height: 1.45; }
+#v:empty, body:not(.g) #v { display: none; }
+#v .hd { display: flex; gap: .8em; align-items: center; }
+#v .hd b { display: block; font-size: 1.3em; letter-spacing: .08em; }
+#v small { opacity: .7; }
+#v em { font-style: normal; margin-left: .3em; padding: 0 .35em; border-radius: .3em; background: #d6b8ff2a; }
+#v nav { display: flex; gap: .3em; margin: .8em 0 .6em; }
+#v nav span { flex: 1; padding: .3em 0; border-radius: .4em; text-align: center; background: #ffffff0d; cursor: pointer; }
+#v nav .on { background: #d6b8ff; color: #1a0d33; }
+#v .st { display: grid; grid-template-columns: auto 1fr auto; gap: .4em .6em; align-items: center; margin: 0; }
+#v .br { display: block; height: .45em; border-radius: .3em; background: #ffffff14; overflow: hidden; }
+#v .br i { display: block; height: 100%; border-radius: .3em; }
+#v h4 { margin: .9em 0 .3em; font-weight: 400; letter-spacing: .12em; opacity: .7; }
+#v .ch { display: block; width: 100%; height: auto; font: 7px ui-monospace, Consolas, monospace; fill: #f6efff; }
+#v details { margin: .4em 0; }
+#v summary { cursor: pointer; padding: .2em 0; }
+#v .cp { display: inline-flex; align-items: baseline; gap: .35em; margin: .2em .3em .2em 0; padding: .2em .5em; border-radius: .4em; background: #ffffff0f; }
+#v .cp i { width: .7em; height: .7em; border-radius: 50%; align-self: center; }
+#v .cp.un { opacity: .5; } #v .cp.un i { background: #777; }
+#v .nt { opacity: .75; margin: .6em 0; }
+#v table { width: 100%; border-collapse: collapse; } #v td { padding: .15em .3em; } #v tr.on { color: #ffe6a8; }
+#v .dt { display: inline-block; width: .6em; height: .6em; margin-right: .4em; border-radius: 50%; }
+#v .pp { margin: .5em 0; padding: .6em .8em; border-radius: .5em; background: #ffffff0d; }
+#v .pp p { margin: .2em 0; }
+#v .ag { display: flex; gap: .3em; } #v .ag i { flex: 1; height: .35em; border-radius: .2em; background: #ffffff1a; } #v .ag .on { background: #ffd27a; }
+#v .ft { margin: .8em 0 0; opacity: .5; font-size: .9em; }
+/* the orbits over the view and the far map (nav.js); the middle of the view; discoveries */
+#ov { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+body:not(.g) #ov, body:not(.g) #x, body:not(.g) #y { display: none; }
+#x { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -4px; border: 1px solid #f6efffaa; border-radius: 50%; pointer-events: none; }
+#y { position: absolute; left: 0; right: 0; top: 18%; text-align: center; font-size: 1.1em; letter-spacing: .1em; color: #ffe6a8; text-shadow: 0 0 12px #000; opacity: 0; transition: opacity .6s; pointer-events: none; }
+#y.on { opacity: 1; }
 /* what is ahead and how far, at the bottom of the scene */
 #t { position: absolute; left: 0; right: 0; bottom: 1.6em; text-align: center; font-size: .85em; letter-spacing: .14em; text-transform: uppercase; text-shadow: 0 1px 6px #000; opacity: .85; pointer-events: none; }
 body:not(.g) #t { display: none; }
@@ -123,6 +156,7 @@ body:not(.g) #t { display: none; }
 </head>
 <body class=l>
 <canvas id=c></canvas>
+<canvas id=ov></canvas>
 <div id=m>
   <h1>Magic Cosmos</h1>
   <div id=a>
@@ -135,12 +169,18 @@ body:not(.g) #t { display: none; }
           <i><b>W</b><b>A</b><b>S</b><b>D</b></i>Swim / fly
           <i><b>Q</b><b>E</b></i>Down / up
           <i><b>Shift</b></i>Faster
+          <i><b>Left</b></i>Sprint
+          <i><b>Right</b></i>Close-up
+          <i><b>T</b></i>Travel to what is ahead
           <i><b>1</b>–<b>0</b></i>Viewpoints
         </p>
         <p>
           <i><b>Esc</b></i>Menu
           <i><b>M</b></i>Mute
           <i><b>H</b></i>Stats
+          <i><b>I</b></i>Survey
+          <i><b>O</b></i>Orbits
+          <i><b>N</b></i>Far map
         </p>
       </div>
       <p id=h>Hold to move forward · slide to steer · second finger to go faster</p>
@@ -153,6 +193,9 @@ body:not(.g) #t { display: none; }
 <button id=o aria-label=Menu>≡</button>
 <pre id=i></pre>
 <p id=t></p>
+<div id=v></div>
+<i id=x></i>
+<p id=y></p>
 <script>
 /*SCRIPT*/
 </script>

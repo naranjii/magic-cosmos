@@ -7,7 +7,7 @@
 **Then pick a star and go there.** Every bright steady point in the sky is a sun with planets of its own, and you can land on them and dive into their seas.
 
 One continuous world in your browser: a kelp forest under water, floating islands in a pink and blue sky, a band of glowing mist, and above it an asteroid belt turning around a crystal monolith under a ringed giant.
-All of it is made by code: no images, no 3D models, no sound files. The whole world fits in **one 137 KB HTML file**.
+All of it is made by code: no images, no 3D models, no sound files. The whole world fits in **one 199 KB HTML file**.
 
 Magic Cosmos is built on [Abyssal Garden](https://github.com/Noniv/abyssal-garden) by Maksymilian Dendura, which supplies the renderer and the whole underwater world. This project adds everything above the surface.
 
@@ -27,7 +27,7 @@ Nothing to install, and it works offline. It needs a browser with **WebGPU**. If
 | The surface | You can swim straight through it. Water runs off the lens, and from above the sea is dark and mirrors the sky. The reef shows as a ring around where you came up |
 | Up to about 350 m | Floating islands with meadows, glowing flowers, fireflies and crystals on top and vines hanging underneath. Loose rocks drift around them; sky rays and glowing wisps circle |
 | About 250 to 480 m | A band of violet and teal mist to fly through |
-| Around the sea | Land: a flat shore at the reef, then meadows, hills, snow-capped mountains and other lakes. It goes all the way around the planet and is generated as you fly |
+| Around the sea | Land: a flat shore at the reef, then meadows, valleys with rivers, hills, snow-capped mountains, volcanoes, geysers and other lakes. Woods, thickets, fungi and outcrops of ore and crystal grow on it, herds of animals wander it, insects glint over it by night, and on some planets peoples have built villages in clearings, a different mix on every planet. It goes all the way around the planet and is generated as you fly. Every lake, river and sea can be swum in, each with a depth of its own, kelp on its bed and the planet's own water animals: shoals, eels, rays, crawlers on the bed, and in the deepest seas a leviathan. Clouds drift over; where they are thick it rains and the low ground floods |
 | About 400 to 1400 m | The air thins to black. A nebula, stars, a ringed giant with two moons, an asteroid belt slowly turning around a crystal monolith, aurora curtains and stardust |
 | Above about 1400 m | Deep space. The horizon curves away, the nebula sinks into black and a dense field of faint, blinking stars comes out. From a few kilometres up the planet is a ball with a day side and a night side |
 | 30 km from home | A ringed water world with two moons. You can land on it, and dive into its sea |
@@ -43,20 +43,25 @@ The sound follows you up: the deep rumble and the bubbles stay in the water, the
 | Look around | Move the mouse |
 | Swim / fly | `W` `A` `S` `D` |
 | Up / down | `E` / `Q` |
-| Faster | Hold `Shift` |
+| Faster | Hold `Shift`; hold the **left mouse button** to sprint (four times faster again) |
+| Close-up | Hold the **right mouse button**: the view narrows like a telescope |
+| Travel | `T` travels to what the middle of the view rests on: a place on the ground, a planet, a moon or a star. It eases up to speed, streaks, and slows down as it arrives. `T` again or any move key stops it |
+| Orbits | `O` draws the orbits of the system over the view, where they really are, with each body named and how far it is |
+| Far map | `N` draws back from the view to the stars around, the galaxy and the cosmic web (mouse turns, wheel or `W` `S` zoom); click a star to travel there, `N` closes it the same way it opened |
 | Jump to a viewpoint | `1` to `6` in the ocean, `7` `8` `9` `0` above it (first island, among the islands, the belt, the water world) |
 | Menu | `Esc` releases the mouse and opens the menu; **Resume** takes you back |
 | Sound on / off | `M` (sound starts when you dive in) |
 | Performance stats | `H` |
+| Survey of the planet you are on | `I`: a panel in four tabs (`Tab` moves on): the planet at a glance with a chart of where each kind lives; its life by group, with who hunts whom and whether there are many or few; its peoples and their ages; its star system. `V` shows the numbers behind the charts, `C` folds the groups |
 | Detail level | **Low**, **Medium** or **High** in the menu (reloads the page) |
 
 You move faster the higher you are: 7 m/s in the water (26 with `Shift`), six times that above the islands. From 1.4 km up your speed is set by how far the nearest surface is, so the emptier it gets the faster you go, up to 8000 km a second between stars, and you slow down again as you arrive. A neighbouring star is about half a minute away with `Shift` held, and about as long again to slow down into its system.
 
-**A label at the bottom of the screen names what is ahead of you and how far it is.** Reachable suns are the steady points of light; the background stars twinkle.
+**A label at the bottom of the screen names what the middle of the view rests on and how far it is**, never something hidden behind a nearer body. Near the ground that is the tree, bush, fungus, rock, building or animal in the middle of the view, or the ground itself. Kinds you have not met show as *unknown*: hold the view on one from within 150 m for a second and it is **discovered**, named from then on, and counted in the survey (water life is discovered by swimming in its water). Discoveries are kept in your browser. Reachable suns are the steady points of light; the background stars twinkle.
 
 **The planet is 8 km in radius, 50 km around.** Fly straight in any direction and you come back to the sea you started from. The sun, the stars and the other bodies stay where they are in space, so half of the planet is in the dark.
 
-Under water the seabed, cliffs and arches are solid. Above it the land and the celestial bodies are solid, but you can fly through islands, asteroids and the monolith.
+Under water the seabed, cliffs and arches are solid. Above it the land, ice, lava and the celestial bodies are solid; you can dive into any lake and swim down to its bed, but you can fly through islands, asteroids and the monolith.
 
 **On a touchscreen:** hold one finger down to move forward and slide it to steer. Put a second finger down to go faster. (Touch support is experimental, as in the original.)
 
@@ -76,14 +81,22 @@ Under water the seabed, cliffs and arches are solid. Above it the land and the c
 - **The universe is not stored.** Space is a grid of cells, and what is in a cell (which kind of star, how many planets, their sizes, colours and orbits) is worked out from the cell's coordinates. Only the system you are in is kept, and only as a few hundred numbers.
 - **The camera belongs to the nearest planet** while it is within three of its radii, and is free in space beyond four. On each hand-over it stays where it is and keeps its heading; only the horizon turns, over a second or so. Positions are kept at double precision and the graphics card only ever gets places relative to the camera, so distance has no practical limit.
 - **Other planets** have their own radius, relief, sea level and one of six palettes (land, water, air). Each has a sea where its map begins, and under it the same underwater world as at home, in that planet's own light and colours.
+- **Water and geology** come from the same height formula: lakes are pushed down by a factor that drifts across the planet, volcanoes are cones added in cells of a grid, ice spreads from the poles by a share set per planet. Geysers, volcano plumes and lake fish are found twice a second in cells around the camera; rain is a slow noise field over the map. Nothing is stored.
+- **The catalogue** in `life.js` is a rough list of trees, bushes, fungi, animals, peoples and minerals (78 kinds). Each planet picks its own combination by seed and climate.
+- **Animals live together without being stored.** Hunters (six-legged stalker, ember drake, crested strider) go after a neighbouring herd of grazers in some half-minute windows, worked out from the two cells and the time; the herd scatters, the weakest is sometimes caught, and the hunters stay to eat. Grazers stop now and then with their heads down, the fourth of a herd is a young one, and the numbers of hunters and prey rise and fall in turn over eight minutes. The graphics card works all of this out each frame, for each animal, in the same pass that finds the ground under it.
+- **Nothing pops in.** Plants and animals shrink away at the edge of the field drawn around you instead of vanishing, and the far clumps grow in where the near plants go.
+- **What you look at** is found by reading the plant and animal fields back from the graphics card twice a second and testing a ray against them.
+- **The far map** draws the real stars around you (any of them can be travelled to). Its galaxy and web are drawn from fixed hashes for now: Goals IX and X make them places.
 
 ## Not done yet
 
 - **Performance on the target machine is not measured.** The scene was only run in an embedded browser on a slow graphics adapter while it was built. Run the benchmark below on your own hardware.
 - **The round planet is a flat map that repeats, drawn as a sphere.** Straight lines close up correctly, but it has no poles, and a triangular route does not close the way it would on a real globe.
 - **Little collision above the water.** The land, the suns, the moons and the water world are solid; islands, asteroids and the monolith are not.
-- **The seas of other planets share one layout.** Only the light, the water and the colours of plants and corals differ.
-- **Other planets are bare.** Islands, mist, the asteroid belt and the aurora are only over the home sea; there are no trees or rocks on any land.
+- **The home sea is the only one with coral, sponges, the wreck and its own layout.** Other lakes and seas, on every planet, have sand, rock, kelp and fish, and the dive site at each planet's map origin has the home sea's layout in that planet's light and colours.
+- **Plants, animals and villages are simple and exist only near you.** Trees, bushes, fungi, outcrops and buildings are drawn out to 1.4 km (beyond that the land only takes the colour of its woods), animals out to about 600 m. Single trees cast no shadows and you fly through everything. Animals hunt, flee, graze and rise and fall in number, but do not react to you, and walk through trees. Villages have houses and one great building but no people, roads or fields yet, and the home planet has no people at all; [ROADMAP.md](ROADMAP.md) says what comes next.
+- **Rivers are valleys cut to sea level**, not water flowing downhill: no springs, no waterfalls, no real erosion.
+- **Sky islands are the same set on every planet that has them**, in that planet's colours.
 - **Seen from orbit a planet can differ from its ground near its poles**, because the flat map covers the sphere twice there.
 - **Flying straight up or down from a planet** makes the view swing, since "up" is tied to the planet while you are near it.
 - **Islands cast no shadows.** The shadow map is baked once and only covers the ocean.
@@ -107,7 +120,8 @@ This writes a new `index.html` next to this README. `npm run build:readable` wri
 |---|---|
 | [`source/src/world.js`](source/src/world.js) | The world layout. The ocean comes first; the islands, the belt and the monolith are in the block marked *the sky*, and `meshIsland` and `meshCrystal` build their shapes |
 | [`source/src/shaders.js`](source/src/shaders.js) | The look (WGSL shader code). The air and haze are near the top of the shared scene code; the sky, the giant and the sea seen from above are in `W_SURF`; the nebula is `W_NEB`; the mist is in `W_RAYS` |
-| [`source/src/space.js`](source/src/space.js) | The universe: star systems and their bodies, orbits, which planet the camera belongs to, flight through space, the label |
+| [`source/src/space.js`](source/src/space.js) | The universe: star systems and their bodies, orbits, water and volcanism per planet, which planet the camera belongs to, flight through space, rain, geysers and lake fish around the camera, the label |
+| [`source/src/life.js`](source/src/life.js) | The catalogue of possible life and minerals, each planet's share of it, the survey |
 | [`source/src/main.js`](source/src/main.js) | The renderer, the camera, the controls, the ten viewpoints and the camera path |
 | [`source/src/audio.js`](source/src/audio.js) | The soundscape |
 | [`source/src/quality.js`](source/src/quality.js) | The detail levels |
@@ -124,7 +138,7 @@ Some easy first tweaks:
 - **What worlds are made of:** the `PALS` table in `shaders.js`
 - **Crystal colours:** the `cc` lines under *crystal* in `W_SOLID`
 
-[`prompt.txt`](prompt.txt) is the brief this project was built from, rewritten from Abyssal Garden's.
+[`prompt.txt`](prompt.txt) is the brief this project was built from, rewritten from Abyssal Garden's. [`ROADMAP.md`](ROADMAP.md) is what comes next: more of the peoples, a chronicle, then the galaxy, the cosmic web and wormholes.
 
 ## License
 

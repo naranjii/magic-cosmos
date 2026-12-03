@@ -465,11 +465,35 @@ const pnoise = (px, pz, n, sd) => {
   return mix(mix(lhash(x, z, n, sd), lhash(x + 1, z, n, sd), u), mix(lhash(x, z + 1, n, sd), lhash(x + 1, z + 1, n, sd), u), v);
 };
 const pfbm = (px, pz, n, oct, sd) => { let a = 0.5, s = 0; for (let i = 0; i < oct; i++) { s += a * pnoise(px, pz, n, sd + i); n *= 2; a *= 0.5; } return s / (1 - 2 * a); };
-const landP = (x, z, R, sd, amp, sea) => {
-  const px = x / (TAU * R), pz = z / (TAU * R), k = R / 8000, n = pfbm(px, pz, floor(46 * k + 0.5), 5, sd + 1), rg = 1 - abs(2 * pfbm(px, pz, floor(120 * k + 0.5), 4, sd + 9) - 1), r = hypot(x, z);
-  const h = ((n - sea) * 560 + rg * rg * 200 * sstep(0.46, 0.7, n)) * amp + (pfbm(px, pz, floor(1900 * k + 0.5), 3, sd + 17) - 0.5) * 16 * sstep(0.42, 0.52, n);
-  return mix(-30, mix(4, h, sstep(172, 950, r)), sstep(150, 170, r));
+// the height a volcano adds (see volcF in shaders.js); VC = its centre, when the point is on one
+const VC = new Float64Array(2);
+const volcF = (x, z, R, sd, v) => {
+  if (v <= 0) return 0;
+  const per = TAU * R, nc = max(floor(per / 2400 + 0.5), 1), cs = per / nc, cx = floor(x / cs), cz = floor(z / cs);
+  if (lhash(cx, cz, nc, sd + 50) > v * 0.12) return 0;
+  VC[0] = (cx + 0.3 + 0.4 * lhash(cx, cz, nc, sd + 51)) * cs; VC[1] = (cz + 0.3 + 0.4 * lhash(cx, cz, nc, sd + 52)) * cs;
+  const d = hypot(x - VC[0], z - VC[1]) / (0.27 * cs);
+  if (d >= 1) return 0;
+  let y = pow(1 - d, 1.8);
+  if (d < 0.12) { const q = d / 0.12; y = 0.794 - 0.18 * (1 - q * q); }
+  return (220 + 380 * lhash(cx, cz, nc, sd + 53)) * min(1, R / 8000 + 0.3) * y;
 };
+// the weather (see wetF in shaders.js)
+const wetF = (x, z, R, sd) => { const per = TAU * R; return pfbm(x / per + Math.fround(F[TIME]) * 10 / per, z / per, max(floor(per / 2600 + 0.5), 1), 3, sd + 45); };
+const landP = (x, z, R, sd, amp, sea, v) => {
+  const px = x / (TAU * R), pz = z / (TAU * R), k = R / 8000, n = pfbm(px, pz, floor(46 * k + 0.5), 5, sd + 1), rg = 1 - abs(2 * pfbm(px, pz, floor(120 * k + 0.5), 4, sd + 9) - 1), r = hypot(x, z);
+  let h = ((n - sea) * 560 + rg * rg * 200 * sstep(0.46, 0.7, n)) * amp + (pfbm(px, pz, floor(1900 * k + 0.5), 3, sd + 17) - 0.5) * 16 * sstep(0.42, 0.52, n);
+  const rv = abs(pfbm(px, pz, floor(26 * k + 0.5), 3, sd + 40) - 0.5);
+  if (h > 0) h -= sstep(0.1, 0, rv) * min(h * 0.45, 40);
+  const rw = sstep(0.02, 0.004, rv) * sstep(170, 30, h);
+  h = mix(h, min(h, -2.5 - 3 * rw), rw);
+  if (h < 0) h *= mix(0.3, 2.4, pfbm(px, pz, floor(70 * k + 0.5), 2, sd + 30));
+  h += volcF(x, z, R, sd, v);
+  h -= 5 * sstep(0.66, 0.8, wetF(x, z, R, sd)) * sstep(80, 20, h);
+  return mix(-70, mix(4, h, sstep(180, 950, r)), sstep(175, 180, r));
+};
+// how frozen a planet with ice share `ice` is at map latitude z
+const frozenAt = (z, R, ice) => ice > 0.995 || abs(sin(z / R)) > 1 - ice;
 
 // ---------------------------------------------------------------- procedural meshes
 // floating island (about 1 unit in radius, top at y = 0): density grid -> surface nets. tops / unders list the

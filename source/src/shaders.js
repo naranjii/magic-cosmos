@@ -217,8 +217,22 @@ const S_G = /*wgsl*/`
 // water as the camera sees it. pl: the camera's planet (radius, seed, height of its relief, palette); pl2: where its
 // light comes from (in space) and its sea level; wt: under water, the tint of its light and the turn of its colours;
 // bn: number of bodies in bd, and whether the planet is the home one; bd: four vec4 per body (see bodies).
+// pl3: the camera's planet's ice (share of the globe frozen, from the poles; 1: all of it), volcanism, the rain where
+// the camera is (0-1) and whether it falls as snow. gy: up to eight geysers and volcanoes near the camera (map x,
+// height, map z; kind + a seed in the fraction: 0 geyser, 1 volcano; below 0: none)
 struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f,
-  sr0: vec4f, sr1: vec4f, sr2: vec4f, sa: vec4f, pl: vec4f, pl2: vec4f, wt: vec4f, bn: vec4f, bd: array<vec4f, 96> };
+  sr0: vec4f, sr1: vec4f, sr2: vec4f, sa: vec4f, pl: vec4f, pl2: vec4f, wt: vec4f, pl3: vec4f, bn: vec4f, bd: array<vec4f, 96>,
+  gy: array<vec4f, 8>, fl: array<vec4f, 64>, an: array<vec4f, 25> };
+// an: the land animals of the camera's planet, four vec4 for each of up to six kinds (bn.w holds 32 times their
+// number, plus the number of kinds in fl): body length, body radius, leg length, head radius; neck length, how far the
+// neck is raised, tail length, legs + 10 x extra (1 a shell, 2 wool); colour and glow; lowest and highest ground,
+// how many go together, speed (those whose ground lies below 0 live on the beds of lakes). an[24]: the colour of its insects and how many there are (0-1)
+// fl: what grows on the camera's planet, four vec4 for each of up to twelve kinds (their number is bn.w): shape, height,
+// trunk radius, crown radius; crown colour and glow; trunk colour and how thickly it stands; lowest and highest ground,
+// steepest ground (y of the normal), class (0 tree, 1 bush, 2 fungus, 3 mineral) + .5 if frost leaves it be.
+// Up to sixteen kinds now, and the buildings of the planet's peoples are among them: class 4 for the first people, 5
+// for the second; for those the lowest ground is 1 for the one great building in the middle of a settlement and the
+// highest ground is the radius of the settlement
 // what worlds are made of: for each palette two rocks, two meadows, sand, snow, deep water, the air at the horizon and
 // overhead. 0 home, 1 water world, 2 desert, 3 ice, 4 scorched (its seas are lava), 5 violet
 const PALS = array<vec3f, 54>(
@@ -299,7 +313,8 @@ fn airTau(ry: f32, d: f32) -> f32 {
 }
 // the glow of the air along rd: thinner and bluer from high up, dark at night (dk = 0)
 fn hazeL(rd: vec3f, dk: f32) -> vec3f {
-  return hazeC(rd, g.sa.xyz) * mix(vec3f(1.), vec3f(.52, .46, .86) * mix(1., .8, ss(1200., 6000., g.cam.y)), ss(300., 900., g.cam.y)) * (.03 + .97 * dk);
+  let hz = hazeC(rd, g.sa.xyz) * mix(vec3f(1.), vec3f(.52, .46, .86) * mix(1., .8, ss(1200., 6000., g.cam.y)), ss(300., 900., g.cam.y)) * (.03 + .97 * dk);
+  return mix(hz, vec3f(dot(hz, vec3f(.3))) * .7, g.pl3.z * .75);
 }
 fn fogD(c: vec3f, wp: vec3f, dk: f32) -> vec3f {
   let v = bend(wp) - g.cam.xyz; let d = length(v); let rd = v / d;
@@ -311,13 +326,14 @@ fn ambA(p: vec3f, n: vec3f) -> vec3f {
   // sea glow from below, sky from above, a warm wash from the horizon; in space only the nebula is left
   return mix(mix(vec3f(.27, .52, .64), vec3f(.50, .62, 1.15), up) * 1.25 + vec3f(.50, .28, .36) * (1. - abs(n.y)) * .7, mix(vec3f(.07, .03, .10), vec3f(.10, .07, .20), up), ss(220., 520., p.y));
 }
+fn uwK() -> f32 { return .04 + .96 * dayK(g.sa.y) * (1. - .5 * g.pl3.z); }
 fn fogIn(ro: vec3f, rd: vec3f, d: f32, z: f32, sun: vec3f) -> vec3f {
   let k = mix(KD, KDF, z);
   let a = sg(z) - k * rd.y;
   let I = (1. - exp(-a * d)) / a;
   let mu = max(dot(rd, sun), 0.);
   let m2 = mu * mu;
-  return mix(WCOL, PCOL, z) * g.wt.rgb * sg(z) * exp(k * ro.y) * I * (1.22 + .3 * m2 * m2);
+  return mix(WCOL, PCOL, z) * g.wt.rgb * uwK() * sg(z) * exp(k * ro.y) * I * (1.22 + .3 * m2 * m2);
 }
 `;
 
@@ -333,9 +349,9 @@ const S_B = S_G + /*wgsl*/`
 @group(0) @binding(8) var tM: texture_2d<f32>;
 @group(0) @binding(9) var tN: texture_cube<f32>;
 fn shUV(p: vec3f) -> vec3f { let s = g.sm * vec4f(p, 1.); return vec3f(s.x * .5 + .5, .5 - s.y * .5, s.z - .0007); }
-fn shadow1(p: vec3f) -> f32 { if (p.y > 0.) { return 1.; } let s = shUV(p); return textureSampleCompareLevel(tSh, sS, s.xy, s.z); }
+fn shadow1(p: vec3f) -> f32 { if (p.y > 0. || max(abs(p.x), abs(p.z)) > 215.) { return 1.; } let s = shUV(p); return textureSampleCompareLevel(tSh, sS, s.xy, s.z); }
 fn shadow4(p: vec3f) -> f32 {
-  if (p.y > 0.) { return 1.; }
+  if (p.y > 0. || max(abs(p.x), abs(p.z)) > 215.) { return 1.; }
   let s = shUV(p); let e = 1.8 / ${SHADOW}.;
   return (textureSampleCompareLevel(tSh, sS, s.xy + vec2f(-e, -e), s.z) + textureSampleCompareLevel(tSh, sS, s.xy + vec2f(e, -e), s.z)
         + textureSampleCompareLevel(tSh, sS, s.xy + vec2f(-e, e), s.z) + textureSampleCompareLevel(tSh, sS, s.xy + vec2f(e, e), s.z)) * .25;
@@ -360,15 +376,15 @@ fn caus2(p: vec3f, d: f32) -> f32 {
   let c = min(pow(textureSample(tW, sR, q / 4.1).r, 1.4) * 2.6 * (.45 + textureSample(tW, sR, q.yx / 6.9 + .37).r * 1.3), 2.6);
   return mix(c, .33, max(ss(35., 100., d), step(0., p.y)));
 }
-fn sunE(y: f32, z: f32) -> vec3f { if (y > 0.) { return SUNA * dayK(g.sa.y); } return SUNC * exp(kd(z) * (min(y, 0.) / g.sun.y)) * (.5 + .5 * sat(-y / 30.)); }
-fn vol(p: vec3f) -> vec4f { return textureSampleLevel(tV, sC, (p - vec3f(-192., -56., -192.)) / vec3f(384., 60., 384.), 0.); }
+fn sunE(y: f32, z: f32) -> vec3f { if (y > 0.) { return SUNA * dayK(g.sa.y) * (1. - .55 * g.pl3.z); } return SUNC * uwK() * exp(kd(z) * (min(y, 0.) / g.sun.y)) * (.5 + .5 * sat(-y / 30.)); }
+fn vol(p: vec3f) -> vec4f { if (max(abs(p.x), abs(p.z)) > 190.) { return vec4f(1., 1., 0., 0.); } return textureSampleLevel(tV, sC, (p - vec3f(-192., -56., -192.)) / vec3f(384., 60., 384.), 0.); }
 fn amb(p: vec3f, n: vec3f, sky: f32, z: f32) -> vec3f {
-  if (p.y > 0.) { return ambA(p, n) * (.05 + .95 * dayK(g.sa.y)); }
+  if (p.y > 0.) { return ambA(p, n) * (.05 + .95 * dayK(g.sa.y)) * (1. - .25 * g.pl3.z); }
   let up = n.y * .5 + .5;
-  return mix(vec3f(.22, .60, .80), vec3f(.34, .56, .82), z) * g.wt.rgb * exp(kd(z) * min(p.y, 0.) * 1.2) * (.3 + .7 * sky) * (.24 + .76 * up * up) * 1.3 * (.55 + .45 * sat(-p.y / 30.)) + vec3f(.003, .010, .016);
+  return mix(vec3f(.22, .60, .80), vec3f(.34, .56, .82), z) * g.wt.rgb * uwK() * exp(kd(z) * min(p.y, 0.) * 1.2) * (.3 + .7 * sky) * (.24 + .76 * up * up) * 1.3 * (.55 + .45 * sat(-p.y / 30.)) + vec3f(.003, .010, .016);
 }
 fn zone(p: vec3f) -> f32 { return mix(g.sun.w, textureSampleLevel(tM, sC, p.xz / 384. + .5, 0.).b, .2); }
-fn side(p: vec3f, n: vec3f, open: f32, z: f32) -> vec3f { if (p.y > 0.) { return vec3f(0.); } return mix(WCOL, PCOL, z) * g.wt.rgb * exp(kd(z) * min(p.y, 0.)) * open * (1. - abs(n.y)) * .7; }
+fn side(p: vec3f, n: vec3f, open: f32, z: f32) -> vec3f { if (p.y > 0.) { return vec3f(0.); } return mix(WCOL, PCOL, z) * g.wt.rgb * uwK() * exp(kd(z) * min(p.y, 0.)) * open * (1. - abs(n.y)) * .7; }
 // skylight at most 150 m along the ray: past that, terrain and the background behind it (vsB) get the same haze
 fn fog(c: vec3f, wp: vec3f, z: f32) -> vec3f {
   if (g.cam.y > 0.) { return fogD(c, wp, dayK(g.sa.y)); }
@@ -505,7 +521,7 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     alb = mix(alb, vec3f(1., .75, .6), ss(.8, 1., i.ao) * .35);
     emi = alb * .01; flu = .75; gloss = .25; bump = 1.5;
   }
-  if ((mat == 4 || mat == 5) && i.wp.y < 0.) { alb = hueR(alb, g.wt.w); emi = hueR(emi, g.wt.w); }
+  if (mat >= 4 && mat != 8) { alb = hueR(alb, g.wt.w); emi = hueR(emi, g.wt.w); }
   let rip = select(0., flt * gm.a * cos((i.wp.x * .8 + i.wp.z * .35) * 5. + A.c * 9.) * .65, mat == 0);
   let N = normalize(qrot(i.q, normalize(on + (A.n * .85 + B.n * .65 + C.n * .45 * ss(60., 12., dist) + F.n * .5 * fk) * bump + vec3f(.8, sgro, .35) * vec3f(rip, 1., rip))));
   let L = select(g.sun.xyz, sunAt(i.wp), i.wp.y > 0.);
@@ -590,7 +606,7 @@ fn pal(h: f32) -> vec3f {
   let sw = sway(i.a.xz, hA + (p.y - i.a.y), t);
   p.x += sw.x; p.z += sw.y;
   o.cp = g.vp * vec4f(bend(p), 1.); o.wp = p; o.n = normalize(N2 + S * u * .55 - T0 * cos(v * 10. + s2 * 30. + t * .6) * u * .7 * nearK); o.uv = vec2f(u, v);
-  o.col = hueR(col, g.wt.w * step(i.a.y, 0.)); o.pr = pr; o.sd = vec2f(s1, s2); o.spc = hueR(spc, g.wt.w * step(i.a.y, 0.));
+  o.col = hueR(col, g.wt.w); o.pr = pr; o.sd = vec2f(s1, s2); o.spc = hueR(spc, g.wt.w);
   return o;
 }
 struct GO { @builtin(position) cp: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) col: vec3f };
@@ -755,7 +771,7 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f };
   let rr = refract(V, n, 1.33);
   let sd = max(dot(rr, g.sun.xyz), 0.);
   let fr = pow(1. - sqrt(max(k, 0.)), 5.);
-  let sky = (vec3f(.30, .78, 1.) * g.wt.rgb * 1.3 * clamp(1. + 3.8 * (s.x * .6 - s.y * .8), .25, 3.) + vec3f(1., .95, .85) * (pow(sd, 60.) * 1.3 + pow(sd, 500.) * 12.)) * (1. - fr);
+  let sky = (vec3f(.30, .78, 1.) * g.wt.rgb * uwK() * 1.3 * clamp(1. + 3.8 * (s.x * .6 - s.y * .8), .25, 3.) + vec3f(1., .95, .85) * (pow(sd, 60.) * 1.3 + pow(sd, 500.) * 12.)) * (1. - fr);
   let z = zone(i.wp);
   let R = reflect(V, n);
   let refl = fogIn(i.wp, R, 300., z, g.sun.xyz) * 1.15;
@@ -778,7 +794,7 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f };
     if (rd.y < 0. && dm < R) {
       let t = -r0 * rd.y - sqrt(R * R - dm * dm); let T = exp(-airTau(rd.y, t));
       let nu = toSpace((vec3f(0., r0, 0.) + rd * t) / R); let rs = toSpace(rd); let dk = dayK(dot(nu, g.pl2.xyz));
-      let pc = planetC(nu, rs, R, u32(g.pl.y), g.pl.z, g.pl2.w, i32(g.pl.w), g.pl2.xyz, 0., 0.) * T + hazeL(rd, dk) * (1. - T);
+      let pc = planetC(nu, rs, R, u32(g.pl.y), g.pl.z, g.pl2.w, i32(g.pl.w), g.pl2.xyz, 0., 0., g.pl3.x, g.pl3.y) * T + hazeL(rd, dk) * (1. - T);
       return fin(bodies(rs, pc, 2. * g.up.w * g.res.w, t));
     }
     return fin(sky(g.cam.y, rd, true));
@@ -834,11 +850,14 @@ fn moonS(n: vec3f, col: vec3f, L: vec3f) -> vec3f {
 }
 fn cloudK(n: vec3f) -> f32 { let w = vN(n * 7. + 2.); return ss(.5, .74, vN(n * 5. + vec3f(g.cam.w * .004, 0., 0.) + w) * .6 + vN(n * 14. + g.cam.w * .006) * .4) * .85; }
 // a planet seen as a ball: n its surface normal (in space), rs how much of the sun its ring hides there
-fn planetC(n: vec3f, rd: vec3f, R: f32, sd: u32, amp: f32, sea: f32, pi: i32, L: vec3f, rs: f32, air: f32) -> vec3f {
-  let h = landP(vec2f(atan2(n.x, n.y), asin(clamp(n.z, -1., 1.))) * R, R, sd, amp, sea);
+fn planetC(n: vec3f, rd: vec3f, R: f32, sd: u32, amp: f32, sea: f32, pi: i32, L: vec3f, rs: f32, air: f32, ice: f32, v: f32) -> vec3f {
+  let xz = vec2f(atan2(n.x, n.y), asin(clamp(n.z, -1., 1.))) * R;
+  let h = landP(xz, R, sd, amp, sea, v); let fz = frozenK(xz.y, R, ice);
   let e = vN(n * 40.); let b = pi * 9; let lit = ss(-.12, .35, dot(n, L)) * (1. - .7 * rs);
-  var c = landC(h, .9 - .3 * ss(60., 260., h) * e, .5, e, vN(n * 9. + 3.), pi) * (lit * 1.5 + .012);
-  if (h < 0.) { c = PALS[b + 6] * (3.2 * lit + .03 + select(0., 2.5, pi == 4)) + SUNA * pow(sat(dot(reflect(rd, n), L)), 60.) * lit * .8; }
+  var c = mix(landC(h, .9 - .3 * ss(60., 260., h) * e, .5, e, vN(n * 9. + 3.), pi), PALS[b + 5], fz * .85) * (lit * 1.5 + .012);
+  // seas: shallows paler, the deeps darker; frozen, a sheet of ice; on a scorched world, lava
+  if (h < 0.) { c = mix(PALS[b + 6] * mix(1.7, .65, ss(0., -260., h)) * (3.2 * lit + .03 + select(0., 2.5, pi == 4)) + SUNA * pow(sat(dot(reflect(rd, n), L)), 60.) * lit * .8, vec3f(.78, .86, .95) * (lit * 1.4 + .015), fz); }
+  c += vec3f(2., .5, .08) * volcF(xz, R, sd, v).y * .8;
   if (pi == 4) { c += vec3f(1.5, .35, .05) * ss(.04, .0, abs(vN(n * 13.) - .5)) * (1.1 - lit) * step(0., h); }
   c = mix(c, vec3f(.92, .93, 1.) * (lit * 1.5 + .03), cloudK(n) * select(1., .25, pi == 4));
   return c + PALS[b + 8] * pow(1. - sat(dot(n, -rd)), 3.) * (.1 + lit) * 1.3 * air;
@@ -875,7 +894,7 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
     else {
       var rs = 0.;
       if (Q.w > .5) { let sr = -dot(p, BAX) / dot(L, BAX); if (sr > 0.) { rs = ringA(length(p + L * sr) / P.w); } }
-      bc = planetC(nr, rd, P.w, u32(Q.y), S.x, S.y, i32(Q.z), L, rs, 1.);
+      bc = planetC(nr, rd, P.w, u32(Q.y), S.x, S.y, i32(Q.z), L, rs, 1., S.z, S.w);
     }
     c = mix(c, bc, ba);
   }
@@ -930,7 +949,17 @@ fn skyT(y0: f32, ry: f32) -> f32 {
 fn sky(y0: f32, rd: vec3f, full: bool) -> vec3f {
   let T = skyT(y0, rd.y); let dk = dayK(g.sa.y); let sv = mix(T, pow(T, 6.), dk); let rs = toSpace(rd);
   let sp = bodies(rs, space(rs, full, vec3f(sv, sv * max(ss(450., 2600., y0), .5 * (1. - dk)), mix(1., .3, ss(700., 4000., y0)))), 2. * g.up.w * g.res.w, 1e30);
-  return sp * T + hazeL(rd, dk) * (1. - T);
+  var c = sp;
+  if (g.bn.z > 0. && rd.y > .01 && y0 < 1450.) {
+    // a deck 1.5 km up: where the ray meets it, back on the flat map, the weather says how much cloud there is
+    let R = g.pl.x; let r0 = R + max(y0, 0.); let q = rd * shell(r0, rd.y, 1500.).y + vec3f(0., r0, 0.); let hz = max(length(q.xz), 1e-3);
+    let pm = g.cam.xz + q.xz / hz * atan2(hz, q.y) * R; let per = 6.2831853 * R; let sd = u32(g.pl.y);
+    let w = wetF(pm, R, sd) + (pf(pm / per, i32(max(floor(per / 420. + .5), 1.)), 3, sd + 47u) - .5) * .3;
+    let mu = max(dot(rd, g.sa.xyz), 0.);
+    let cc = mix(vec3f(1.), vec3f(.36, .38, .44), ss(.6, .82, w)) * (SUNA * (.42 + .5 * pow(mu, 6.)) * dk + hazeL(vec3f(0., 1., 0.), dk) * .5 + .02);
+    c = mix(c, cc, ss(.5, .66, w) * g.bn.z * ss(.01, .1, rd.y));
+  }
+  return c * T + hazeL(rd, dk) * (1. - T);
 }
 // the sea and every lake seen from above: the sky mirrored in dark water. s, sw: wave slopes sampled by the caller
 fn seaTop(wp: vec3f, s: vec2f, sw: vec2f) -> vec3f {
@@ -966,14 +995,64 @@ fn pf(p: vec2f, n0: i32, oct: i32, sd: u32) -> f32 {
 }
 // a planet of radius R: seed sd, relief amp times as high as at home, the share sea of its range under water. The
 // lattice has a whole number of cells around the planet, as many as keep the features the size they are at home.
-fn landP(xz: vec2f, R: f32, sd: u32, amp: f32, sea: f32) -> f32 {
+// A volcano: one may stand in each cell of a grid about 2.4 km wide (a whole number of cells around the planet),
+// with odds that grow with the planet's volcanism v. x: height it adds, y: its crater (lava), z: on its cone (0-1).
+// volcF in world.js is the same.
+fn volcF(xz: vec2f, R: f32, sd: u32, v: f32) -> vec3f {
+  if (v <= 0.) { return vec3f(0.); }
+  let per = 6.2831853 * R; let nc = max(floor(per / 2400. + .5), 1.); let cs = per / nc; let n = i32(nc);
+  let c = floor(xz / cs); let ci = vec2i(c);
+  if (lh(ci.x, ci.y, n, sd + 50u) > v * .12) { return vec3f(0.); }
+  let ctr = (c + .3 + .4 * vec2f(lh(ci.x, ci.y, n, sd + 51u), lh(ci.x, ci.y, n, sd + 52u))) * cs;
+  let d = length(xz - ctr) / (.27 * cs);
+  if (d >= 1.) { return vec3f(0.); }
+  var y = pow(1. - d, 1.8);
+  if (d < .12) { let q = d / .12; y = .794 - .18 * (1. - q * q); }
+  return vec3f((220. + 380. * lh(ci.x, ci.y, n, sd + 53u)) * min(1., R / 8000. + .3) * y, ss(.11, .05, d), 1. - d);
+}
+// a planet of radius R: seed sd, relief amp times as high as at home, the share sea of its range under water,
+// volcanism v. Every lake and sea has a depth of its own: the ground below 0 is pushed down by a factor from 0.3 to
+// 2.4 that drifts across the planet. Around where the map begins lies the home sea (its own floor, see world.js),
+// ringed by shore.
+// The weather: a field of wetness (0-1) in patches about 2.6 km wide that drift east at 10 m/s. Where it is high
+// clouds stand, it rains, and the low ground floods. wetF in world.js is the same.
+fn wetF(xz: vec2f, R: f32, sd: u32) -> f32 {
+  let per = 6.2831853 * R;
+  return pf(xz / per + vec2f(g.cam.w * 10. / per, 0.), i32(max(floor(per / 2600. + .5), 1.)), 3, sd + 45u);
+}
+fn landP(xz: vec2f, R: f32, sd: u32, amp: f32, sea: f32, v: f32) -> f32 {
   let p = xz / (6.2831853 * R); let k = R / 8000.;
   let n = pf(p, i32(floor(46. * k + .5)), 5, sd + 1u); let rg = 1. - abs(2. * pf(p, i32(floor(120. * k + .5)), 4, sd + 9u) - 1.);
-  let h = ((n - sea) * 560. + rg * rg * 200. * ss(.46, .7, n)) * amp + (pf(p, i32(floor(1900. * k + .5)), 3, sd + 17u) - .5) * 16. * ss(.42, .52, n);
+  var h = ((n - sea) * 560. + rg * rg * 200. * ss(.46, .7, n)) * amp + (pf(p, i32(floor(1900. * k + .5)), 3, sd + 17u) - .5) * 16. * ss(.42, .52, n);
+  // Water has worn the land: along the lines where a broad noise crosses its middle the ground falls away into
+  // valleys, and in the lowlands the valley floor is cut below the water line, a river from lake to lake and to the sea
+  let rv = abs(pf(p, i32(floor(26. * k + .5)), 3, sd + 40u) - .5);
+  if (h > 0.) { h -= ss(.1, 0., rv) * min(h * .45, 40.); }
+  let rw = ss(.02, .004, rv) * ss(170., 30., h);
+  h = mix(h, min(h, -2.5 - 3. * rw), rw);
+  if (h < 0.) { h *= mix(.3, 2.4, pf(p, i32(floor(70. * k + .5)), 2, sd + 30u)); }
+  h += volcF(xz, R, sd, v).x;
+  // Floods: where the weather is wettest the water rises up to 5 m over the low ground. (The sea is kept at height 0
+  // everywhere, so it is the low ground that is lowered: seen from there it is the same.)
+  h -= 5. * ss(.66, .8, wetF(xz, R, sd)) * ss(80., 20., h);
   let r = length(xz);
-  return mix(-30., mix(4., h, ss(172., 950., r)), ss(150., 170., r));
+  return mix(-70., mix(4., h, ss(180., 950., r)), ss(175., 180., r));
 }
-fn landH(xz: vec2f) -> f32 { return landP(xz, g.pl.x, u32(g.pl.y), g.pl.z, g.pl2.w); }
+fn landH(xz: vec2f) -> f32 { return landP(xz, g.pl.x, u32(g.pl.y), g.pl.z, g.pl2.w, g.pl3.y); }
+// how frozen the planet is at map latitude z: ice spreads from the poles over the share ice of the globe
+fn frozenK(z: f32, R: f32, ice: f32) -> f32 { if (ice > .995) { return 1.; } return ss(1. - ice - .015, 1. - ice + .015, abs(sin(z / R))); }
+// the odds that kind s of the planet's ground cover (see fl) grows at p0, where the ground is h high, its normal has
+// y = up, cold is how frozen it is and vf how much of a volcano's cone
+fn floraW(s: i32, p0: vec2f, h: f32, up: f32, cold: f32, vf: f32) -> f32 {
+  let q = g.fl[s * 4 + 3]; let cls = floor(q.w); let span = q.y - q.x; let per = 6.2831853 * g.pl.x;
+  var w = g.fl[s * 4 + 2].w * ss(q.x, q.x + .6 + .08 * span, h) * (1. - ss(q.y - .3 * span, q.y, h)) * ss(q.z - .08, q.z + .04, up);
+  let pt = pf(p0 / per, i32(max(floor(per / (260. + 90. * f32(s % 4)) + .5), 1.)), 2, u32(g.pl.y) + 130u + u32(s));
+  let th = select(select(select(.6, .56, cls < 2.5), .44, cls < 1.5), .5, cls < .5);
+  w *= ss(th - .06, th + .2, pt);
+  if (q.w - cls < .25) { w *= 1. - .92 * cold; }
+  if (cls < 2.5) { w *= 1. - ss(.02, .15, vf); }
+  return w;
+}
 // the colour of the ground: sand at the water, meadow on gentle ground, bare rock where it is steep, snow on the
 // heights. hg, big, big2: fine and broad mottling (0-1)
 fn landC(h: f32, up: f32, hg: f32, big: f32, big2: f32, pi: i32) -> vec3f {
@@ -998,7 +1077,7 @@ struct LO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   if ((ij.x == 0 || ij.x == 64) && (ij.y & 1) == 1) { h = .5 * (landH(p - vec2f(0., s)) + landH(p + vec2f(0., s))); }
   if ((ij.y == 0 || ij.y == 64) && (ij.x & 1) == 1) { h = .5 * (landH(p - vec2f(s, 0.)) + landH(p + vec2f(s, 0.))); }
   o.n = normalize(vec3f(landH(p - vec2f(s, 0.)) - landH(p + vec2f(s, 0.)), 2. * s, landH(p - vec2f(0., s)) - landH(p + vec2f(0., s))));
-  o.wp = vec3f(p.x, max(h, 0.), p.y); o.h = h;
+  o.wp = vec3f(p.x, select(max(h, 0.), h, g.cam.y < 0.), p.y); o.h = h;
   let d = p - g.cam.xz; let q = g.cam.xz + d * min(1., 1.5 * g.pl.x / max(length(d), 1.));
   o.cp = g.vp * vec4f(bend(vec3f(q.x, o.wp.y, q.y)), 1.);
   return o;
@@ -1019,19 +1098,65 @@ struct LO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   var h = i.h;
   if (dist > 1200.) { h = mix(h, landH(i.wp.xz), ss(1200., 2500., dist)); }
   let hg = mix(A.b * .6 + B.b * .4, .36 + big * .3, far); let up = normalize(i.n).y; let pi = i32(g.pl.w);
+  if (g.cam.y < 0.) {
+    // the bed of a lake, from under water: sand where it is flat, rock where it is steep, weed meadows in the shallows,
+    // lit through the waves (the same water and light as the home sea)
+    var sb = mix(PALS[pi * 9 + 4] * (.38 + .5 * hg), PALS[pi * 9] * (.6 + .8 * hg), ss(.75, .45, up));
+    sb = mix(sb, PALS[pi * 9 + 2] * (.6 + hg), ss(.55, .75, B.a * .6 + big * .5) * ss(.8, .95, up) * ss(-45., -4., h) * .75);
+    let ca = caus(i.wp, dist); let E = sunE(i.wp.y, 0.);
+    sb *= mix(vec3f(1.), vec3f(.55, .8, .9), ss(-4., -50., h));
+    let cc = sb * (E * sat(dot(n, g.sun.xyz)) * (.3 + mix(ca, vec3f(.33), ss(15., 70., dist)) * 1.4) + amb(i.wp, n, 1., 0.) * 1.1);
+    return fin(fog(cc, i.wp, 0.));
+  }
+  let vf = volcF(i.wp.xz, g.pl.x, u32(g.pl.y), g.pl3.y); let fz = frozenK(i.wp.z, g.pl.x, g.pl3.x);
   var alb = landC(h, up, hg, big, big2, pi) * (.88 + .24 * hs(floor(h * .12 + big * 4.)) * (1. - far) * (1. - ss(.6, .8, up))) * mix(.7, 1.2, ss(-10., 160., h - (big - .5) * 70.));
+  // snow towards the poles; dark basalt on the cones of volcanoes
+  alb = mix(alb, PALS[pi * 9 + 5] * (.75 + .3 * hg), fz * ss(.3, .7, up) * .9);
+  alb = mix(alb, vec3f(.07, .06, .065) * (.6 + .8 * hg), ss(0., .35, vf.z) * .85);
   // heather in speckles on the meadows
   alb = mix(alb, PALS[pi * 9 + 2].brg * 1.2 * (.5 + hg), ss(.58, .8, B.a * .55 + A.a * .45) * ss(.42, .6, big) * .5 * ss(.74, .9, up) * ss(250., 130., h));
-  // by night the land keeps a little of the nebula's light
-  var c = alb * (SUNA * dk * sat(dot(n, L)) * 1.15 + ambA(vec3f(0.), n) * dk * .7 + vec3f(.05, .04, .09) * (1. - dk));
-  if (pi == 4) {
-    let fz = ss(.05, .0, abs(B.a - .5 + (A.a - .5) * .5)) * ss(.35, .6, big) + ss(.03, .0, abs(big2 - .5)) * .6;
-    c += vec3f(1.6, .38, .05) * fz * (.5 + .5 * sin(g.cam.w * .6 + big * 20.)) * (1.2 - .7 * dk) * ss(900., 150., dist) + vec3f(.5, .1, .02) * ss(.03, .0, abs(big2 - .5)) * (1. - dk);
+  // woods: shade and litter under the trees; and from afar, where the trees themselves are no longer drawn, their colour
+  let nsF = i32(g.bn.w) % 32;
+  if (nsF > 0 && h > .35) {
+    var wood = 0.; var wc = vec3f(0.); let cold = max(fz, ss(230., 300., h));
+    for (var s = 0; s < nsF; s++) {
+      if (g.fl[s * 4 + 3].w < 1.) { let w = floraW(s, i.wp.xz, h, up, cold, vf.z); wood += w; wc += w * g.fl[s * 4 + 1].rgb; }
+    }
+    if (wood > 0.) {
+      let cover = min(wood * 1.6, 1.);
+      alb = mix(alb * (1. - .5 * cover), wc / wood * (.3 + .3 * hg), cover * .85 * ss(700., 1500., dist));
+    }
   }
+  // by night the land keeps a little of the nebula's light
+  var c = alb * (SUNA * dk * sat(dot(n, L)) * 1.15 * (1. - .55 * g.pl3.z) + ambA(vec3f(0.), n) * dk * .7 * (1. - .25 * g.pl3.z) + vec3f(.05, .04, .09) * (1. - dk));
+  // a crater full of lava, and glowing seams down the cone
+  let crk = ss(.04, .0, abs(B.a - .5)) * ss(.15, .6, vf.z) * ss(500., 80., dist);
+  c += vec3f(2.2, .55, .08) * (vf.y * (.75 + .5 * sin(g.cam.w * .7 + A.a * 9.)) + crk * .5 * (1.1 - dk));
+  if (pi == 4) {
+    let fz = (ss(.05, .0, abs(B.a - .5 + (A.a - .5) * .5)) * ss(.35, .6, big) + ss(.03, .0, abs(big2 - .5)) * .6) * ss(3000., 600., dist);
+    c += vec3f(1.6, .38, .05) * fz * (.5 + .5 * sin(g.cam.w * .6 + big * 20.)) * (1.2 - .7 * dk) * ss(900., 150., dist) + vec3f(.5, .1, .02) * ss(.03, .0, abs(big2 - .5)) * (1. - dk);
+    // heat bleeding into the rock round the cracks, and the glow of the lava sea on its shore
+    c += vec3f(.22, .045, .01) * (ss(.14, .0, abs(B.a - .5)) * ss(.35, .6, big) * ss(3000., 600., dist) + ss(14., 0., h) * 2.) * (1.1 - dk);
+  }
+  let fl2 = textureSample(tD, sR, i.wp.xz * .004 + vec2f(g.cam.w * .003, 0.)).a;
   if (h < .5) {
-    // water: pale shallows at the shore, a wash of the sky's colour, bluer seen from high up
-    let w = seaTop(i.wp, s, sw) + (PALS[pi * 9 + 6] * 2. * ss(-5., 0., h) + PALS[pi * 9 + 7] * .06 + PALS[pi * 9 + 6] * 1.8 * ss(800., 8000., g.cam.y)) * dk;
-    c = mix(c, w, ss(.5, -.5, h));
+    let wk = ss(.5, -.5, h);
+    if (pi == 4) {
+      // a sea of lava: a slow crust drifting on fire
+      // (far off the crust pattern is finer than a pixel: there it fades to its mean)
+      let fd = ss(500., 2500., dist); let cv = fl2 + B.a * .3 - .15; let crust = mix(ss(.45, .55, cv), .5, fd);
+      let seam = ss(.05, 0., abs(cv - .5)) * (1. - fd);
+      c = mix(c, mix(mix(vec3f(1.3, .22, .03), vec3f(2.6, 1.25, .35), A.a * (1. - fd)), vec3f(.06, .04, .04) * (.6 + .8 * B.b) * (SUNA * dk * .6 + .1), crust) + vec3f(2.4, .9, .2) * seam, wk);
+    } else {
+      // water: pale shallows at the shore, darker over the deeps, a wash of the sky's colour, bluer seen from high up
+      let w = seaTop(i.wp, s, sw) * mix(1., .72, ss(-10., -160., h)) + (PALS[pi * 9 + 6] * 2. * ss(-5., 0., h) + PALS[pi * 9 + 7] * .06 + PALS[pi * 9 + 6] * 1.8 * ss(800., 8000., g.cam.y)) * dk;
+      c = mix(c, w, wk);
+      // frozen: a sheet of ice with cracks, lit from above
+      let cr = ss(.025, 0., abs(B.a - .5)) + ss(.02, 0., abs(A.a - .5)) * .5;
+      let ic = (vec3f(.72, .82, .92) * (.75 + .3 * hg) - cr * .22) * (SUNA * dk * sat(L.y) * 1.1 + ambA(vec3f(0.), vec3f(0., 1., 0.)) * dk * .8 + vec3f(.05, .05, .1) * (1. - dk))
+        + SUNA * dk * pow(sat(dot(reflect(normalize(i.wp - g.cam.xyz), vec3f(0., 1., 0.)), L)), 40.) * .5;
+      c = mix(c, ic, fz * wk);
+    }
   }
   if (g.cam.y > 2500.) {
     // from up here: cloud drifting over the planet (the same cloud the planet wears when seen as a ball)
@@ -1041,6 +1166,376 @@ struct LO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   }
   return fin(fogD(c, i.wp, dk));
 }
+`;
+
+// ---------------------------------------------------------------- kelp of the lakes
+// 72 x 72 cells of 2.4 m around the camera; a strand grows in a cell where the water is deep enough and a patchy
+// noise says so, as tall as the water lets it. Each world turns its colour its own way.
+const W_WEED = () => S_B + LAND_FN + /*wgsl*/`
+struct WO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) uv: vec2f, @location(2) @interpolate(flat) col: vec3f };
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> WO {
+  var o: WO; let cs = 2.4; let sd = u32(g.pl.y); let t = g.cam.w; let n = 1048576;
+  let c = floor(g.cam.xz / cs) + vec2f(f32(ii % 72u), f32(ii / 72u)) - 36.; let ci = vec2i(c);
+  let h1 = lh(ci.x, ci.y, n, sd + 81u); let h2 = lh(ci.x, ci.y, n, sd + 82u); let h3 = lh(ci.x, ci.y, n, sd + 83u);
+  let p0 = (c - .3 + 1.6 * vec2f(h1, h2)) * cs; let gh = landH(p0); let per = 6.2831853 * g.pl.x;
+  let H = min(-gh - 1.2, 3. + 13. * h3 * h3);
+  if (gh > -3.5 || H < 1.5 || length(p0) < 186. || pf(p0 / per, i32(max(floor(per / 90. + .5), 1.)), 2, sd + 80u) < .52) { o.cp = vec4f(0., 0., 2., 1.); return o; }
+  let v = f32(vi >> 1u) / 7.; let u = f32(vi & 1u) * 2. - 1.; let a = h1 * 6.283 + v * 3.;
+  let sw = vec2f(sin(t * .55 + h2 * 9. + v * 2.2), cos(t * .43 + h1 * 7. + v * 1.7)) * v * v * H * .09;
+  let w = (.2 + .5 * h2 * h2) * (.3 + sin(3.1416 * sqrt(v))) * (1. + .4 * sin(v * 19. + h3 * 20.));
+  let p = vec3f(p0.x + sw.x, gh + v * H, p0.y + sw.y) + vec3f(cos(a), 0., sin(a)) * u * w;
+  o.cp = g.vp * vec4f(p, 1.); o.wp = p; o.uv = vec2f(u, v);
+  o.col = hueR(mix(vec3f(.05, .13, .03), vec3f(.17, .15, .03), h3), g.wt.w + (h1 - .5) * .5);
+  return o;
+}
+@fragment fn fs(i: WO) -> @location(0) vec4f {
+  let dist = length(i.wp - g.cam.xyz); let ca = caus2(i.wp, dist);
+  let alb = i.col * (.55 + .6 * i.uv.y) * (.7 + .3 * ss(0., .3, abs(i.uv.x)));
+  let E = sunE(i.wp.y, 0.);
+  let c = alb * (E * (.35 + ca * .9) + amb(i.wp, vec3f(0., 1., 0.), 1., 0.) * 1.4) + alb * vec3f(1.4, 1.3, .6) * E * .35 * i.uv.y;
+  return fin(fog(c, i.wp, 0.));
+}
+`;
+
+// ---------------------------------------------------------------- ground cover: trees, bushes, fungi and minerals
+// Two square fields of 128 x 128 cells around the camera: cells of 5.5 m near, and of 22 m beyond them out to 1.4 km
+// (there one plant stands for a clump). At most one thing grows in a cell. Each frame W_BAKE works out, one pixel per
+// cell, what grows there: the ground's height and slope at a jittered point in the cell, then for each kind the
+// planet has its odds there (its band of heights, the slope, frost, and a patchy noise of its own, so kinds gather
+// in woods and veins). W_FLORA then draws one small mesh per cell (a trunk and four balls, see KIT in main.js) and
+// pulls it into the shape of its kind. Nothing is stored: a plant is where its cell says it is.
+const FLN = /*wgsl*/`
+override CS = 5.5;
+// the cell of pixel or instance ij, and the first near cell
+fn cellOf(ij: vec2i) -> vec2i { return vec2i(floor(g.cam.xz / CS)) - 64 + ij; }
+fn cellP(c: vec2i) -> vec3f {
+  let sd = u32(g.pl.y) + select(110u, 120u, CS > 10.); let n = 1048576;
+  let h1 = lh(c.x, c.y, n, sd); let h2 = lh(c.x, c.y, n, sd + 1u);
+  return vec3f((vec2f(c) + .15 + .7 * vec2f(h1, h2)) * CS, h1);
+}
+`;
+// Animals go in herds. The land is cut into cells of 40 m, 32 x 32 of them around the camera; a cell may hold one
+// herd of up to four animals, of a kind that lives at the height of the cell's middle. Each animal wanders on a path
+// of its own around the middle of its cell, so where it is depends only on the cell and the time: nothing is stored
+// and the same herd is found in the same place. Each frame fsB works out for each animal the ground under it; vsB
+// builds its body (a mesh of three balls and eight tubes: body, head, shell or wool, neck, tail, six legs).
+const BEN = /*wgsl*/`
+// pixel or instance ij: its cell (x, y) and which of the herd it is (z)
+fn beastCell(ij: vec2i) -> vec3i { return vec3i(vec2i(floor(g.cam.xz / 40.)) - 16 + (ij >> vec2u(1u)), (ij.x & 1) + 2 * (ij.y & 1)); }
+// where animal c is (x, y) and which way it is going (z, w), for a kind that moves at sp m/s
+fn beastP(c: vec3i, sp: f32) -> vec4f {
+  let n = 1048576; let sd = u32(g.pl.y) + 150u + u32(c.z) * 7u;
+  let a = lh(c.x, c.y, n, sd) * 6.283; let b = lh(c.x, c.y, n, sd + 1u) * 6.283; let t = g.cam.w;
+  let w1 = sp / 13.; let w2 = w1 * .73; let m = f32(c.z) * 1.57 + a;
+  return vec4f((vec2f(c.xy) + .5) * 40. + vec2f(sin(t * w1 + a), sin(t * w2 + b)) * 13. + 4. * vec2f(cos(m), sin(m)),
+    cos(t * w1 + a) * w1, cos(t * w2 + b) * w2);
+}
+// how many of kind z live now (1 in an ordinary year; see ecology in life.js): an[k*4+3].z holds 800 times that plus
+// the size of a herd
+fn popN(z: f32) -> f32 { return floor(z / 8.) / 100.; }
+// the kind of herd in cell cc (-1: none)
+fn beastKind(cc: vec2i) -> i32 {
+  let ctr = (vec2f(cc) + .5) * 40.;
+  if (length(ctr) < 240.) { return -1; }
+  let hc = landH(ctr); let r = lh(cc.x, cc.y, 1048576, u32(g.pl.y) + 160u); var acc = 0.; let nb = i32(g.bn.w) / 32;
+  for (var s = 0; s < nb; s++) { let q = g.an[s * 4 + 3]; acc += .14 * (.5 + .5 * popN(q.z)) * step(q.x, hc) * step(hc, q.y); if (r < acc) { return s; } }
+  return -1;
+}
+// 0 grazes, 1 hunts, 2 eats anything
+fn dietOf(s: i32) -> i32 { return i32(g.an[s * 4 + 1].w) / 100; }
+const DIR8 = array<vec2i, 8>(vec2i(1, 0), vec2i(1, 1), vec2i(0, 1), vec2i(-1, 1), vec2i(-1, 0), vec2i(-1, -1), vec2i(0, -1), vec2i(1, -1));
+// Hunts. Time runs in windows of 36 s; in some of them the hunters of cell cc go after the herd of a cell next to it
+// (which: DIR8), if that is prey to them (grazers on land, not much bigger). -1: no hunt
+fn huntOf(cc: vec2i, k: i32, w: i32) -> i32 {
+  if (k < 0) { return -1; }
+  if (dietOf(k) != 1) { return -1; }
+  let sd = u32(g.pl.y);
+  if (lh(cc.x + w * 17, cc.y - w * 5, 1048576, sd + 170u) > .55) { return -1; }
+  let o = min(i32(lh(cc.x + w * 17, cc.y - w * 5, 1048576, sd + 171u) * 8.), 7);
+  let pk = beastKind(cc + DIR8[o]);
+  if (pk < 0) { return -1; }
+  if (dietOf(pk) == 1 || g.an[pk * 4 + 3].y < 0. || g.an[pk * 4].x > g.an[k * 4].x * 1.6) { return -1; }
+  return o;
+}
+// whether the hunt of cell cc in window w ends in a kill
+fn caught(cc: vec2i, w: i32) -> bool { return lh(cc.x - w * 13, cc.y + w * 3, 1048576, u32(g.pl.y) + 172u) < .5; }
+`;
+const W_BAKE = S_B + LAND_FN + FLN + BEN + /*wgsl*/`
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i32(i & 1u) * 4 - 1), f32(i32(i >> 1u) * 4 - 1), 0., 1.); }
+@fragment fn fs(@builtin(position) fc: vec4f) -> @location(0) vec4f {
+  let none = vec4f(0., -1., 0., 0.); let far = CS > 10.;
+  let c = cellOf(vec2i(fc.xy));
+  // the far field leaves out the cells that lie wholly inside the near one, and the near one keeps only those
+  let nb = vec2i(floor(g.cam.xz / 5.5)) - 64; var c4 = c * 4; if (!far) { c4 = (c >> vec2u(2u)) * 4; }
+  let inside = all(c4 >= nb) && all(c4 + 4 <= nb + 128);
+  if (!far && !inside) { return none; }
+  // (the far field starts inside the near one, where the near plants begin to shrink away)
+  if (far && length((vec2f(c) + .5) * CS - g.cam.xz) < 270.) { return none; }
+  let cp = cellP(c); let p0 = cp.xy; let R = g.pl.x; let sd = u32(g.pl.y);
+  let h = landH(p0);
+  if (h < .35 || length(p0) < 200.) { return none; }
+  let e = 1.5;
+  let up = normalize(vec3f(landH(p0 - vec2f(e, 0.)) - landH(p0 + vec2f(e, 0.)), 2. * e, landH(p0 - vec2f(0., e)) - landH(p0 + vec2f(0., e)))).y;
+  let vf = volcF(p0, R, sd, g.pl3.y).z; let cold = max(frozenK(p0.y, R, g.pl3.x), ss(230., 300., h));
+  let per = 6.2831853 * R; let n = 1048576;
+  let h3 = lh(c.x, c.y, n, sd + 112u); let h4 = lh(c.x, c.y, n, sd + 113u);
+  // Settlements: the land is cut into cells about 640 m wide; in some of them one of the planet's peoples has
+  // built, round a middle that lies on dry, lowish ground. who: which people; dC: how far this point is from the middle
+  let nS = max(floor(per / 640. + .5), 1.); let ts = per / nS; let tc = vec2i(floor(p0 / ts)); let nsi = i32(nS);
+  var town = 0.; var who = 0.; var dC = 1e9; var mid = false;
+  if (lh(tc.x, tc.y, nsi, sd + 180u) < .45) {
+    let ctr = (vec2f(tc) + .3 + .4 * vec2f(lh(tc.x, tc.y, nsi, sd + 181u), lh(tc.x, tc.y, nsi, sd + 182u))) * ts; let hC = landH(ctr);
+    if (hC > 2. && hC < 140. && length(ctr) > 320.) {
+      town = 1.; dC = length(p0 - ctr); who = step(.5, lh(tc.x, tc.y, nsi, sd + 183u)); mid = all(vec2i(floor(ctr / CS)) == c);
+    }
+  }
+  var acc = 0.; var pick = -1.; let ns = i32(g.bn.w) % 32;
+  for (var s = 0; s < ns; s++) {
+    let q = g.fl[s * 4 + 3]; var w = 0.;
+    if (q.w >= 4.) {
+      // buildings: the great one in the middle, the others thick about it and thinning to the edge
+      if (town > 0. && abs(q.w - 4. - who) < .25 && h < 200.) {
+        if (q.x > .5) { w = select(0., 10., mid); }
+        else if (up > .9 && !mid) { w = g.fl[s * 4 + 2].w * select(1., 6., far) * ss(q.y, q.y * .35, dC) * step(7., dC); }
+      }
+    } else {
+      // (the woods stand back from a settlement)
+      w = floraW(s, p0, h, up, cold, vf) * mix(1., ss(40., 120., dC), town);
+      if (far) { w = select(0., min(w * 1.8, 1.), q.w < 1.); }
+    }
+    w = min(w, 10.);
+    acc += w;
+    if (pick < 0. && h3 < acc) { pick = f32(s); }
+  }
+  return vec4f(h, pick, .75 + .5 * h4, fract(h4 * 57.) * 6.2831853);
+}
+// the animals: two pixels per animal (see BEN): its ground, kind, size and what it is doing (0 wandering, 1 grazing,
+// 2 hunting, 3 fleeing, 4 eating), then where it is and which way it goes
+@fragment fn fsB(@builtin(position) fc: vec4f) -> @location(0) vec4f {
+  let none = vec4f(0., -1., 0., 0.); let px = vec2i(fc.xy); let c = beastCell(vec2i(px.x >> 1u, px.y)); let n = 1048576; let sd = u32(g.pl.y);
+  let k = beastKind(c.xy);
+  if (k < 0) { return none; }
+  let Q = g.an[k * 4 + 3]; let N = popN(Q.z);
+  // fewer of them in lean years, more in fat ones
+  if (f32(c.z) >= max(1., (Q.z % 8.) * N + .3)) { return none; }
+  let t = g.cam.w; let w = i32(floor(t / 36.)); let ph = fract(t / 36.);
+  let ch = ss(.12, .42, ph) * (1. - ss(.85, 1., ph));
+  var P = beastP(c, Q.w); var st = 0.; let diet = dietOf(k);
+  var sc = .8 + .4 * lh(c.x + c.z * 7, c.y, n, sd + 161u);
+  // the fourth of a herd is a young one
+  if (c.z == 3) { sc *= .55; }
+  // now and then a grazer stands with its head down
+  if (diet != 1 && sin(t * .23 + f32(c.z) * 1.7 + lh(c.x, c.y, n, sd + 162u) * 6.) > .35) { st = 1.; }
+  let hu = huntOf(c.xy, k, w);
+  if (hu >= 0) {
+    // hunters run down the weakest of the other herd; if they catch it they stay to eat
+    let tc = c.xy + DIR8[hu]; let tk = beastKind(tc); let T = beastP(vec3i(tc, 0), g.an[tk * 4 + 3].w);
+    let side = vec2f(f32(c.z & 1) - .5, f32(c.z >> 1u) - .5) * 3.;
+    P = vec4f(mix(P.xy, T.xy + side, ch), normalize(mix(P.zw, T.xy - P.xy, ch) + 1e-5));
+    st = select(select(st, 2., ch > .05), 4., caught(c.xy, w) && ph > .55 && ph < .88);
+  } else if (ch > .02) {
+    // prey: is a hunting herd next door after this one?
+    for (var d = 0; d < 8; d++) {
+      let hc = c.xy - DIR8[d];
+      if (huntOf(hc, beastKind(hc), w) == d) {
+        if (c.z == 0) {
+          // the weakest runs, and may be taken
+          if (caught(hc, w) && ph > .55) { return none; }
+          st = 3.;
+        } else {
+          let H = beastP(vec3i(hc, 0), g.an[beastKind(hc) * 4 + 3].w); let away = normalize(P.xy - H.xy + 1e-3);
+          P = vec4f(P.xy + away * 16. * ch, away); st = 3.;
+        }
+        break;
+      }
+    }
+  }
+  let h = landH(P.xy); let band = Q.xy;
+  // (land animals keep out of the water, those of the lake beds keep in it)
+  if (h < min(band.x, .4) || h > select(-1.5, 1e6, band.y > 0.)) { return none; }
+  if ((px.x & 1) == 1) { return P; }
+  return vec4f(h, f32(k), sc, st);
+}
+`;
+// the shapes: for each, how much of the height is trunk, then for each of the four balls where it sits (x, z in crown
+// radii, y in heights), how far it leans outwards, its radius across and its half height (crown radii), and what it
+// is pulled into: 0 a ball, 1 a cone, 2 a dome, 3 a ball that hangs down, 4 a crystal, 5 a boulder
+const SHAPES = [
+  [.7, 0, .78, 0, 0, 1, .85, 0, .6, .62, .2, 0, .7, .6, 0, -.5, .66, .35, 0, .68, .58, 0, -.1, .6, -.6, 0, .66, .56, 0],
+  [.6, 0, .38, 0, 0, 1, .95, 1, 0, .56, 0, 0, .82, .85, 1, 0, .74, 0, 0, .62, .72, 1, 0, .9, 0, 0, .4, .6, 1],
+  [.95, 0, .98, 0, 0, 1, .22, 2, .55, .9, .3, 0, .6, .18, 2, -.5, .88, -.35, 0, .62, .18, 2, -.1, .93, .6, 0, .5, .16, 2],
+  [.75, 0, .8, 0, 0, .85, .7, 0, .55, .62, .1, 0, .5, .55, 3, -.35, .6, .45, 0, .5, .6, 3, -.2, .62, -.5, 0, .5, .5, 3],
+  [.95, 0, 1, 0, 0, .75, .35, 2, .5, .95, .2, .5, .42, .3, 0, -.45, .96, .25, .5, .4, .28, 0, 0, .94, -.5, .5, .4, .28, 0],
+  [.7, 0, .8, 0, 0, .35, 1.6, 4, .4, .6, .1, .6, .25, 1, 4, -.3, .55, .35, .7, .22, .9, 4, -.15, .6, -.4, .65, .22, .9, 4],
+  [1, .6, .97, 0, 1.7, .22, .9, 0, -.2, .97, .57, 1.7, .22, .9, 0, -.5, .97, -.33, 1.7, .22, .9, 0, .18, .97, -.57, 1.7, .22, .9, 0],
+  [0, 0, .5, 0, 0, .9, .75, 0, .6, .4, .2, 0, .6, .55, 0, -.5, .4, .4, 0, .6, .5, 0, -.1, .4, -.6, 0, .55, .5, 0],
+  [1, 0, 1, 0, 0, 1, .55, 2, 1.3, .1, .4, 0, .45, .3, 2, -.9, .08, 1, 0, .35, .25, 2, 0, 0, 0, 0, 0, 0, 0],
+  [0, 0, .5, 0, 0, .3, 1, 4, .5, .3, .2, .6, .22, .7, 4, -.4, .3, .4, .8, .2, .65, 4, -.1, .25, -.5, .7, .18, .6, 4],
+  [0, 0, .3, 0, 0, 1, .7, 5, .8, .2, .3, 0, .55, .45, 5, -.6, .2, .6, 0, .5, .4, 5, -.2, .15, -.8, 0, .4, .3, 5],
+  // buildings: 11 a round hut under a pointed roof, 12 a tower under a dome with a ball on top, 13 a low dome house
+  [.55, 0, .78, 0, 0, 1, .45, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  [.85, 0, .85, 0, 0, 1, 1.1, 2, 0, 1.08, 0, 0, .25, .25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  [.3, 0, .3, 0, 0, 1, .8, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]];
+const wf = (x) => { const s = String(x); return s.includes('.') ? s : s + '.'; };
+const W_FLORA = () => S_B + LAND_FN + FLN + BEN + /*wgsl*/`
+@group(1) @binding(0) var tF: texture_2d<f32>;
+const TRH = array<f32, ${SHAPES.length}>(${SHAPES.map((s) => wf(s[0])).join(', ')});
+const LOA = array<vec4f, ${SHAPES.length * 4}>(${SHAPES.map((s) => [0, 1, 2, 3].map((l) => 'vec4f(' + s.slice(1 + l * 7, 5 + l * 7).map(wf).join(', ') + ')').join(', ')).join(',\n  ')});
+const LOB = array<vec3f, ${SHAPES.length * 4}>(${SHAPES.map((s) => [0, 1, 2, 3].map((l) => 'vec3f(' + s.slice(5 + l * 7, 8 + l * 7).map(wf).join(', ') + ')').join(', ')).join(',\n  ')});
+struct FO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) lp: vec3f,
+  @location(3) @interpolate(flat) col: vec4f, @location(4) k: vec2f };
+// lean v over towards the direction d (in the ground plane) by the angle whose cosine and sine are cs
+fn lean(v: vec3f, d: vec2f, cs: vec2f) -> vec3f {
+  let a = dot(v.xz, d); let b = v.xz - d * a; let al = a * cs.x + v.y * cs.y;
+  return vec3f(b.x + d.x * al, v.y * cs.x - a * cs.y, b.y + d.y * al);
+}
+@vertex fn vs(@location(0) p: vec3f, @location(1) nq: vec4f, @builtin(instance_index) ii: u32) -> FO {
+  var o: FO; o.cp = vec4f(0., 0., 2., 1.);
+  let ij = vec2i(i32(ii % 128u), i32(ii / 128u)); let tx = textureLoad(tF, ij, 0);
+  if (tx.y < 0.) { return o; }
+  let cp = cellP(cellOf(ij)); let h1 = cp.z;
+  let s = i32(tx.y + .5) * 4; let A = g.fl[s]; let shape = i32(A.x); var ef = 1. - ss(.8, 1., length(vec2f(ij) - 63.5) / 64.);
+  if (CS > 10.) { ef *= ss(.8, 1., length(cp.xy - g.cam.xz) / 352.); }
+  if (ef < .02) { return o; }
+  let sc = ef * tx.z * select(1., select(1.7, 1.25, g.fl[s + 3].w >= 4.), CS > 10.);
+  let H = A.y * sc; let cr = A.w * sc; let part = i32(round(nq.w * 8.));
+  var q: vec3f; var nn = nq.xyz; var ao = 1.; var fa = 0.; var col = g.fl[s + 2].rgb; var glow = 0.; var col0 = col; var wl = vec3f(0.);
+  if (part == 0) {
+    let th = TRH[shape];
+    if (th <= 0.) { return o; }
+    var rr = A.z * sc * mix(1., select(.55, .9, shape > 10), p.y);
+    if (shape == 4) { rr = A.z * sc * (.5 + .6 * sin(3.1 * sqrt(p.y))); }
+    q = vec3f(p.x * rr, p.y * H * th - .25, p.z * rr);
+    if (shape == 6) { q.x += H * .14 * p.y * p.y; }
+    ao = .22 + .78 * p.y; col *= .6;
+    // walls: faces that show, and lit from within
+    if (shape > 10) { col *= 1.15; fa = 2.; glow = g.fl[s + 1].w; ao = .3 + .7 * sat(p.y * H * th / 1.6); wl = vec3f(atan2(p.z, p.x), p.y * H * th, 1.); }
+    if (shape == 8) { glow = g.fl[s + 1].w * .25; }
+  } else {
+    let l = shape * 4 + part - 1; let LA = LOA[l]; let LB = LOB[l];
+    if (LB.x <= 0.) { return o; }
+    let kind = i32(LB.z); var v = p; let t = p.y * .5 + .5; let e = p.xz / max(length(p.xz), 1e-4);
+    // crowns are lumpy
+    if (kind == 0 || kind == 3) { v = p * (.82 + .36 * hs(dot(p, vec3f(41.3, 17.9, 63.1)) + f32(part) + h1 * 5.)); }
+    if (kind == 1) { let rc = (1. - t) * (.85 + .3 * hs(dot(p, vec3f(41.3, 17.9, 63.1)) + f32(part))); v = vec3f(e.x * rc, p.y, e.y * rc); nn = normalize(vec3f(e.x, .5, e.y)); }
+    if (kind == 2 && p.y < 0.) { v.y = p.y * .2; }
+    if (kind == 3 && p.y < 0.) { v.y *= 2.6; }
+    if (kind == 4) { let r4 = min(1., (1. - abs(p.y)) * 2.5); v = vec3f(e.x * r4, p.y, e.y * r4); fa = 1.; }
+    if (kind == 5) { v = p * (.7 + .5 * hs(dot(p, vec3f(12.9, 78.2, 37.7)) + h1 * 10.)); v.y = max(v.y, -.35); fa = 1.; }
+    v *= vec3f(LB.x, LB.y, LB.x) * cr;
+    let dl = length(LA.xz);
+    if (LA.w != 0. && dl > 0.) { let cs = vec2f(cos(LA.w), sin(LA.w)); v = lean(v, LA.xz / dl, cs); nn = lean(nn, LA.xz / dl, cs); }
+    q = vec3f(LA.x * cr, LA.y * H, LA.z * cr) + v;
+    if (shape == 6) { q.x += H * .14; }
+    ao = select(.5, .4, kind == 3) + .5 * t;
+    // boulders take some of the colour of the rock around them, and sit deep
+    if (kind == 5) { col0 = PALS[i32(g.pl.w) * 9 + 1]; q.y -= .25 * LB.y * cr; ao = .35 + .65 * t; }
+    col = mix(g.fl[s + 1].rgb, col0, select(0., .3, kind == 5)) * (.8 + .4 * hs(f32(part) + h1 * 7.)); glow = g.fl[s + 1].w;
+    if (g.fl[s + 3].w < 2.) { col = mix(col, PALS[i32(g.pl.w) * 9 + 3] * 1.5, .2); }
+    if (shape > 10) { fa = 1.; glow *= .25; }
+  }
+  let ya = tx.w; let cy = cos(ya); let sy = sin(ya);
+  q = vec3f(q.x * cy - q.z * sy, q.y, q.x * sy + q.z * cy); nn = vec3f(nn.x * cy - nn.z * sy, nn.y, nn.x * sy + nn.z * cy);
+  // the wind
+  if (shape < 9) { let w = vec2f(sin(g.cam.w * .9 + ya * 3.), cos(g.cam.w * .7 + ya * 5.)) * .012 * max(q.y, 0.); q += vec3f(w.x, 0., w.y); }
+  let wp = vec3f(cp.x, tx.x, cp.y) + q;
+  o.wp = wp; o.n = nn; o.lp = mix(q + h1 * 30., wl, wl.z); o.col = vec4f(col, glow); o.k = vec2f(fa, ao);
+  o.cp = g.vp * vec4f(bend(wp), 1.);
+  return o;
+}
+// an animal
+@vertex fn vsB(@location(0) p: vec3f, @location(1) nq: vec4f, @builtin(instance_index) ii: u32) -> FO {
+  var o: FO; o.cp = vec4f(0., 0., 2., 1.);
+  let ij = vec2i(i32(ii % 64u), i32(ii / 64u)); let tx = textureLoad(tF, ij * vec2i(2, 1), 0);
+  if (tx.y < 0.) { return o; }
+  let s = i32(tx.y + .5) * 4; let A = g.an[s]; let B = g.an[s + 1]; let c = beastCell(ij); let P = textureLoad(tF, ij * vec2i(2, 1) + vec2i(1, 0), 0);
+  // grazing and eating stand still with the head down; hunters and their prey run
+  let still = tx.w == 1. || tx.w == 4.; let run = select(1., 2.6, tx.w == 2. || tx.w == 3.);
+  // (they shrink away at the edge of their field instead of popping out)
+  let sc = tx.z * (1. - ss(.75, 1., length(vec2f(ij) - 31.5) / 32.)); let bl = A.x * sc; let br = A.y * sc; let ll = A.z * sc; let hr = A.w * sc;
+  let legs = i32(B.w) % 10; let extra = (i32(B.w) / 10) % 10; let part = i32(round(nq.w * 16.));
+  // its legs keep step with its speed; two-legged ones hop
+  let ph = select(g.cam.w * g.an[s + 3].w / max(A.z, .15) * 1.6 * run, 0., still) + f32(c.z) * 2.;
+  var y0 = ll + br + abs(sin(ph)) * .04 * ll;
+  if (legs == 2) { y0 += abs(sin(ph * .5)) * ll * .9; }
+  let na = select(B.y * 1.4, -.75, still); let hd = vec3f(bl * .5 + hr * .6 + B.x * sc * cos(na), y0 + B.x * sc * sin(na) + br * .2, 0.);
+  var q: vec3f; var nn = nq.xyz; var col = g.an[s + 2].rgb * .7; var ao = .6 + .4 * nq.y;
+  if (part == 0) { q = vec3f(0., y0, 0.) + p * vec3f(bl * .5, br, br * .9); }
+  else if (part == 1) { q = hd + p * vec3f(hr * 1.3, hr, hr); }
+  else if (part == 2) {
+    if (extra == 0) { return o; }
+    q = vec3f(0., y0 + br * .3, 0.) + p * vec3f(bl * .52, br * select(1.2, 1.45, extra == 1), br * 1.3);
+    col *= select(1.15, .55, extra == 1);
+  } else if (part == 3) {
+    let a = vec3f(bl * .38, y0 + br * .2, 0.); q = mix(a, hd, p.y) + vec3f(0., p.x, p.z) * hr * .65; nn = vec3f(0., nq.x, nq.z);
+  } else if (part == 4) {
+    let a = vec3f(-bl * .45, y0, 0.); let b = a + vec3f(-.85, -.5, sin(ph * .5) * .3) * B.z * sc;
+    q = mix(a, b, p.y) + vec3f(0., p.x, p.z) * br * .3 * (1. - p.y * .85); nn = vec3f(0., nq.x, nq.z);
+  } else {
+    let j = part - 5;
+    if (j >= legs) { return o; }
+    let side = f32(j & 1) * 2. - 1.; let row = j >> 1u; let rows = max(legs / 2, 1);
+    let x = select((f32(row) / f32(max(rows - 1, 1)) - .5) * bl * .7, 0., rows == 1);
+    let sw = sin(ph + f32((j & 1) ^ (row & 1)) * 3.14159) * ll * .35;
+    let hip = vec3f(x, y0 - br * .3, side * br * .6); let foot = vec3f(x + sw, y0 - ll - br, side * br * .75);
+    q = mix(foot, hip, p.y) + vec3f(p.x, 0., p.z) * max(br * .22, .03); col *= .7; ao = .45 + .55 * p.y;
+  }
+  let d = normalize(P.zw + vec2f(1e-5, 0.));
+  let w = vec3f(q.x * d.x - q.z * d.y, q.y, q.x * d.y + q.z * d.x);
+  nn = vec3f(nn.x * d.x - nn.z * d.y, nn.y, nn.x * d.y + nn.z * d.x);
+  let wp = vec3f(P.x, tx.x, P.y) + w;
+  o.wp = wp; o.n = nn; o.lp = q * 3. + f32(c.z); o.col = vec4f(col, g.an[s + 2].w); o.k = vec2f(0., ao);
+  o.cp = g.vp * vec4f(bend(wp), 1.);
+  return o;
+}
+@fragment fn fs(i: FO) -> @location(0) vec4f {
+  let fn0 = cross(dpdx(i.wp), dpdy(i.wp));
+  let n0 = normalize(i.n);
+  let D = mix(textureSample(tD, sR, i.lp.xy * .31), textureSample(tD, sR, i.lp.xz * .31), n0.y * n0.y);
+  let rd = normalize(i.wp - g.cam.xyz);
+  var n = n0;
+  // crystals and boulders show their faces
+  if (i.k.x > .5) { n = normalize(fn0); if (dot(n, rd) > 0.) { n = -n; } }
+  let L = sunAt(i.wp); let dk = dayK(L.y); let nd = dot(n, L);
+  let kf = min(i.k.x, 1.);
+  let dif = mix(sat(nd * .72 + .14), sat(nd), kf);
+  let alb = i.col.rgb * (.24 + .36 * D.b) * mix(.55 + .45 * ss(.3, .55, D.r), 1., kf);
+  if (g.cam.y < 0.) {
+    // on the bed of a lake: the light of the water
+    return fin(fog(alb * i.k.y * 2. * (sunE(i.wp.y, 0.) * sat(dot(n0, g.sun.xyz) * .6 + .4) * .7 + amb(i.wp, n0, 1., 0.) * 1.2), i.wp, 0.));
+  }
+  var c = alb * (SUNA * dk * dif * (1. - .55 * g.pl3.z) + ambA(vec3f(0.), n) * dk * .7 * (1. - .25 * g.pl3.z) + vec3f(.05, .04, .09) * (1. - dk)) * i.k.y;
+  if (i.k.x > 1.5) {
+    // a wall: a door and windows in the middle of each of its six sides, a row to every floor, lit by night
+    let fx = abs(fract(i.lp.x * .9549 + .5) - .5); let fy = fract((i.lp.y - .9) / 3.);
+    let win = step(fx, .11) * step(fy, .3) * step(.9, i.lp.y);
+    c = mix(c, c * .25 + vec3f(1.7, .95, .4) * i.col.a * (.12 + 1.5 * (1. - dk)), win);
+    return fin(fogD(c, i.wp, dk));
+  }
+  c += SUNA * dk * pow(sat(dot(reflect(rd, n), L)), 24.) * .5 * kf * (.12 + i.col.a);
+  // what glows, glows most by night
+  c += i.col.rgb * i.col.a * (.08 + 1.6 * (1. - dk)) * (.5 + D.a);
+  return fin(fogD(c, i.wp, dk));
+}
+`;
+
+// insects: 48 x 48 cells of 3 m around the camera, a speck of light in some of them, flitting about its cell
+const W_BUGS = () => S_B + LAND_FN + /*wgsl*/`
+struct BO { @builtin(position) cp: vec4f, @location(0) uv: vec2f, @location(1) col: vec3f };
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> BO {
+  var o: BO; o.cp = vec4f(0., 0., 2., 1.); let n = 1048576; let sd = u32(g.pl.y) + 170u; let t = g.cam.w;
+  let c = vec2i(floor(g.cam.xz / 3.)) - 24 + vec2i(i32(ii % 48u), i32(ii / 48u));
+  let h1 = lh(c.x, c.y, n, sd); let h2 = lh(c.x, c.y, n, sd + 1u); let h3 = lh(c.x, c.y, n, sd + 2u);
+  if (h3 > g.an[24].w * .45) { return o; }
+  let p0 = (vec2f(c) + vec2f(h1, h2)) * 3. + vec2f(sin(t * .7 + h1 * 40.), cos(t * .9 + h2 * 40.)) * 1.2;
+  let wp = vec3f(p0.x, max(landH(p0), 0.) + .4 + 2. * fract(h1 * 13.) + .4 * sin(t * 1.3 + h2 * 30.), p0.y);
+  if (length(p0) < 200.) { return o; }
+  let d = distance(wp, g.cam.xyz); let uv = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2. - 1.;
+  o.cp = g.vp * vec4f(bend(wp) + (g.right.xyz * uv.x + g.up.xyz * uv.y) * (.05 + .04 * h2) * (1. + d * .03), 1.); o.uv = uv;
+  o.col = g.an[24].rgb * ss(72., 40., d) * (.2 + 1.4 * (1. - dayK(sunAt(wp).y))) * (.6 + .4 * sin(t * 5. + h1 * 50.));
+  return o;
+}
+@fragment fn fs(i: BO) -> @location(0) vec4f { let a = sat(1. - dot(i.uv, i.uv)); return vec4f(i.col * a * a, 0.); }
 `;
 
 // ---------------------------------------------------------------- sprites: bubbles (alpha) and drifting particles (additive)
@@ -1104,6 +1599,68 @@ fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
   var c = (sunE(i.wp.y, z) * i.pr.y * .8 + amb(i.wp, vec3f(0., 1., 0.), 1., z) * .3) * mix(vec3f(1.), vec3f(.7, 1., .9), i.pr.z) * exp(-SIG.g * i.pr.w);
   if (i.wp.y > 0.) { c = mix(vec3f(1., .75, .35), vec3f(.45, .85, 1.), step(.5, fract(i.pr.z * 7.))) * .8; }
   return vec4f(min(max(c * m * m * i.pr.x, vec3f(0.)), vec3f(8.)), 0.);
+}
+// rain (or snow) in a box around the camera, as much of it as g.pl3.z says (the draw count). Streaks along the fall
+@vertex fn vsRain(@builtin(vertex_index) vi: u32, @location(0) a: vec4f) -> VO {
+  var o: VO; let q = quad(vi); let t = g.cam.w; let sn = g.pl3.w; let B = 34.;
+  let fall = mix(11., 1.4, sn); let wind = vec3f(1.8, 0., 1.) * mix(1., .4, sn);
+  var p = a.xyz * B + (wind - vec3f(0., fall, 0.)) * t + sn * .5 * vec3f(sin(t * .7 + a.x * 40.), 0., cos(t * .6 + a.z * 40.));
+  p = g.cam.xyz + (fract((p - g.cam.xyz) / B + .5) - .5) * B;
+  let v = p - g.cam.xyz; let d = max(length(v), .01);
+  let dir = normalize(wind - vec3f(0., fall, 0.)); let side = normalize(cross(dir, v / d));
+  let w = p + mix(dir * q.y * .42 + side * q.x * max(.006, d * .0008), (g.right.xyz * q.x + g.up.xyz * q.y) * max(.035, d * .0013), sn);
+  o.cp = g.vp * vec4f(bend(w), 1.); o.uv = q; o.wp = p;
+  o.pr = vec4f(ss(B * .5, B * .3, d) * ss(1.5, 5., d) * (1. - step(p.y, 0.)), sn, 0., 0.);
+  return o;
+}
+@fragment fn fsRain(i: VO) -> @location(0) vec4f {
+  let r = mix(abs(i.uv.x), length(i.uv), i.pr.y);
+  let L = (ambA(vec3f(0.), vec3f(0., 1., 0.)) + SUNA * .15) * (.1 + .9 * dayK(g.sa.y));
+  return vec4f(mix(vec3f(.5, .56, .62) * .09, vec3f(.7), i.pr.y) * L * ss(1., .1, r) * i.pr.x, 0.);
+}
+// Plumes: 160 sprites for each emitter in g.gy. A geyser erupts for about 9 s every 40-60 s, a jet of water and a
+// cloud of steam that drifts off; a volcano always smokes and throws up embers.
+struct PO { @builtin(position) cp: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) col: vec4f };
+@vertex fn vsPlume(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> PO {
+  var o: PO; let e = g.gy[ii / 160u]; let k = f32(ii % 160u); let q = quad(vi); let t = g.cam.w;
+  if (e.w < 0.) { o.cp = vec4f(0., 0., 2., 1.); return o; }
+  let sd = fract(e.w) * 100.; let h1 = hs(k * 1.37 + sd); let h2 = hs(k * 2.11 + sd * 3.); let h3 = hs(k * .73 + sd * 7.);
+  let wind = vec3f(1., 0., .5); let dk = dayK(g.sa.y); let lt = SUNA * dk * .45 + vec3f(.06, .06, .08);
+  var p = e.xyz; var sz = 1.; var col = vec4f(0.);
+  if (e.w < 1.) {
+    let per = 40. + 20. * hs(sd); let ph = (t + sd * 13.) % per; let on = ss(0., 1.2, ph) * ss(9.5, 7., ph);
+    if (k < 90.) {
+      let lf = fract(t * .5 + h1); let tt = lf * 2.6; let v0 = (20. + 12. * h2) * on;
+      p += vec3f((h2 - .5) * 2.4 * tt, max(v0 * tt - 4.9 * tt * tt, 0.), (h3 - .5) * 2.4 * tt);
+      sz = .4 + tt * .6; let a = .5 * on * (1. - lf) * step(.05, v0);
+      col = vec4f(vec3f(.85, .9, .95) * lt * 2. * a, a);
+    } else {
+      let lf = fract(t * .05 + h1); let act = max(on, ss(28., 9., ph));
+      p += vec3f((h2 - .5) * 8., 3. + lf * 38. * (.4 + .6 * act), (h3 - .5) * 8.) + wind * lf * 22.;
+      sz = 2.5 + lf * 11.; let a = .22 * (1. - lf) * ss(0., .1, lf) * act * ss(0., 6., p.y - e.y);
+      col = vec4f((vec3f(.9) * lt + ambA(vec3f(0.), vec3f(0., 1., 0.)) * dk * .5) * 1.1 * a, a);
+    }
+  } else {
+    if (k < 110.) {
+      let lf = fract(t * .018 + h1);
+      p += vec3f((h2 - .5) * 40. * lf, 10. + lf * 520., (h3 - .5) * 40. * lf) + wind * lf * lf * 260.;
+      sz = 12. + lf * 80.; let a = .55 * (1. - lf) * ss(0., .06, lf);
+      col = vec4f((vec3f(.16, .14, .14) * lt * 2.5 + vec3f(1.2, .3, .05) * ss(.18, 0., lf) * .8) * a, a);
+    } else {
+      let lf = fract(t * .3 + h1); let tt = lf * 5.; let v = 30. + 25. * h3;
+      p += vec3f((h2 - .5) * 14. * tt, max(v * tt - 4.9 * tt * tt, -5.), (hs(k * 3.3 + sd) - .5) * 14. * tt);
+      sz = 1.2 + 1.5 * h1;
+      col = vec4f(vec3f(2.6, .8, .15) * (1. - lf) * 2.5, 0.);
+    }
+  }
+  let v = p - g.cam.xyz; let d = max(length(v), .01);
+  let T = exp(-airTau(v.y / d, d));
+  o.cp = g.vp * vec4f(bend(p + (g.right.xyz * q.x + g.up.xyz * q.y) * sz), 1.); o.uv = q; o.col = col * T;
+  return o;
+}
+@fragment fn fsPlume(i: PO) -> @location(0) vec4f {
+  let r = dot(i.uv, i.uv); let m = exp(-r * 3.) * (1. - ss(.7, 1., r));
+  return min(i.col * m, vec4f(12.));
 }
 // aurora: three curtains winding around the sky above the islands (no buffers: all from the vertex index)
 struct AO { @builtin(position) cp: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) s: f32, @location(2) wp: vec3f };
@@ -1185,16 +1742,17 @@ fn mist(p: vec3f) -> vec2f {
     let t = (f32(n) + j) * dt;
     let p = ro + rd * t;
     let s = g.sm * vec4f(p, 1.);
-    let vis = textureSampleCompareLevel(tSh, sS, vec2f(s.x * .5 + .5, .5 - s.y * .5), s.z - .0006);
+    let far = max(abs(p.x), abs(p.z));
+    let vis = select(textureSampleCompareLevel(tSh, sS, vec2f(s.x * .5 + .5, .5 - s.y * .5), s.z - .0006), 1., far > 215.);
     let q = p.xz - sx.xz * (p.y / sx.y);
     let pat = ss(.3, .7, textureSampleLevel(tW, sR, q / 27., 2.5).r) * ss(.15, .6, textureSampleLevel(tW, sR, q.yx / 11. + .3, 2.).r);
-    let o = textureSampleLevel(tV, sC, (p - vec3f(-192., -56., -192.)) / vec3f(384., 60., 384.), 0.).r;
+    let o = select(textureSampleLevel(tV, sC, (p - vec3f(-192., -56., -192.)) / vec3f(384., 60., 384.), 0.).r, 1., far > 190.);
     let mist = sat(1. - (o - .5) * 3.4);
     acc += exp(-sgz * t + k * (p.y / sx.y)) * (vis * (.012 + pat * 6.) * (1. + 1.2 * mist * mist));
   }
   let mu = max(dot(rd, sx), 0.);
   let ph = mix(.2 + 2.0 * mu * mu * mu, .8, g.sun.w);
-  let wc = mix(WCOL + vec3f(.04, .07, .05), PCOL + vec3f(.28, .16, .12), g.sun.w) * g.wt.rgb;
+  let wc = mix(WCOL + vec3f(.04, .07, .05), PCOL + vec3f(.28, .16, .12), g.sun.w) * g.wt.rgb * uwK();
   return vec4f(min(acc * dt * sgz * wc * SUNC * ph * g.mis.y * (1. - .55 * g.sun.w), vec3f(20.)), zl);
 }
 `;
@@ -1243,6 +1801,13 @@ fn sat3(x: vec3f) -> vec3f { return clamp(x, vec3f(0.), vec3f(1.)); }
     acc += r.rgb * w; ws += w;
   }
   var c = textureLoad(tS, px, 0).rgb + acc / ws;
+  let wb = g.sr0.w;
+  if (wb > .005) {
+    // streaks towards the middle of the view
+    var sb = c;
+    for (var i = 1; i < 10; i++) { sb += textureLoad(tS, vec2i(clamp(fc.xy + (g.res.xy * .5 - fc.xy) * wb * f32(i) * .016, vec2f(0.), g.res.xy - 1.)), 0).rgb; }
+    c = sb * .1;
+  }
   let bl = textureSampleLevel(tB, sC, uv, 0.).rgb;
   c = mix(c, bl, .06 + sp * .5) + bl * .03;
   c *= g.mis.x;
