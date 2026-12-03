@@ -144,8 +144,9 @@ function galList() {
 // Space is cut into nebula cells NBC star cells wide (240 light-years); one may hold a cloud of gas, with odds set by
 // how dense its galaxy is there (most in the arms, none between galaxies). Kinds: 0 gas glowing round the young stars
 // born in it (a nursery: its cells hold more stars, most of them blue), 1 dust lit blue by a star, 2 the shell a dying
-// star blew off (small), 3 a dark cloud that hides what is behind it. Nothing is stored.
-const NBC = 48, NBKIND = ['emission nebula', 'reflection nebula', 'planetary nebula', 'dark nebula'];
+// star blew off (small), 3 a dark cloud that hides what is behind it, 4 an open cluster of young blue stars born
+// together, 5 a globular cluster: an old ball of thousands of gold stars. Nothing is stored.
+const NBC = 48, NBKIND = ['emission nebula', 'reflection nebula', 'planetary nebula', 'dark nebula', 'open cluster', 'globular cluster'];
 // the nebula of cell (i, j, k) into N: centre (star cells), radius, kind (-1: none), seed, hue, brightness
 function nebOf(i, j, k, N) {
   N[4] = -1;
@@ -154,8 +155,8 @@ function nebOf(i, j, k, N) {
   if (h(0) >= 0.6) return N;
   const x = (i + 0.25 + 0.5 * h(1)) * NBC, y = (j + 0.25 + 0.5 * h(2)) * NBC, z = (k + 0.25 + 0.5 * h(3)) * NBC;
   if (h(0) >= min(0.6, 0.45 * Math.pow(densAt(x, y, z) / DHOME, 1.4))) return N;
-  const u = h(5), kind = u < 0.45 ? 0 : u < 0.65 ? 1 : u < 0.85 ? 2 : 3;
-  N[0] = x; N[1] = y; N[2] = z; N[3] = kind === 2 ? 0.5 + 1.1 * h(6) : 5 + 9 * h(6); N[4] = kind; N[5] = h(7) * 97; N[6] = h(8); N[7] = 0.7 + 0.6 * h(9);
+  const u = h(5), kind = u < 0.36 ? 0 : u < 0.52 ? 1 : u < 0.67 ? 2 : u < 0.79 ? 3 : u < 0.92 ? 4 : 5;
+  N[0] = x; N[1] = y; N[2] = z; N[3] = kind === 2 ? 0.5 + 1.1 * h(6) : kind === 4 ? 1.6 + 2 * h(6) : kind === 5 ? 4 + 5 * h(6) : 5 + 9 * h(6); N[4] = kind; N[5] = h(7) * 97; N[6] = h(8); N[7] = 0.7 + 0.6 * h(9);
   return N;
 }
 const nebName = (i, j, k, kind) => nameOf(i, j, k, 51) + ' ' + NBKIND[kind];

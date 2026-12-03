@@ -911,6 +911,32 @@ fn nebD(q: vec3f, kind: f32, sd: f32) -> vec2f {
   let d = sat((n1 * .85 + n2 * .5 - .6 - .45 * r * r) * 3.6) * (.18 + 1.5 * fl * fl * fl);
   return vec2f(d, d * ss(.52, .68, n2) * 5.);
 }
+// ---- a star cluster (kinds 4 and 5): o the camera from its centre, in radii. Its stars lie on 14 shells round the
+// centre, thicker further in; each shell the ray meets is cut into cells, a star near the middle of some of them, so
+// they shift against each other as the camera moves and it can be flown through. Where they are too small to tell
+// apart, a glow of their summed light.
+fn cluster(o: vec3f, rd: vec3f, kind: f32, sd: f32, R: f32) -> vec3f {
+  let px = 2. * g.up.w * g.res.w; let gl = kind > 4.5; let b = dot(o, rd); let oo = dot(o, o);
+  let K = select(6., 16., gl); let c0 = select(.3, .12, gl);
+  var L = vec3f(0.);
+  for (var s = 0; s < 14; s++) {
+    let rs = (f32(s) + .5) / 14.; let dsc = b * b - (oo - rs * rs); if (dsc <= 0.) { continue; }
+    let den = 1. / (1. + rs * rs / (c0 * c0)); let N = max(K * rs * 2., 2.);
+    for (var e = 0; e < 2; e++) {
+      let t = -b + select(-1., 1., e == 1) * sqrt(dsc); if (t <= 0.) { continue; }
+      let p = (o + rd * t) / rs * N + f32(s) * 7.31 + sd; let i = floor(p); let h = h3(i); let k = h3(i + 3.7);
+      if (h.z > den * select(.5, .9, gl)) { continue; }
+      let dl = p - i - (.25 + .5 * h); let rp = px * t * N / rs; let r = max(rp, .03);
+      let m = exp(-dot(dl, dl) / (r * r)) * .009 / (r * r) * ss(.6, .25, rp);
+      let col = select(mix(vec3f(.62, .78, 1.), vec3f(1., .95, .85), k.y * .5), mix(vec3f(1., .72, .4), vec3f(1., .9, .7), k.y), gl);
+      L += col * m * (.3 + 3. * pow(k.x, 6.)) * select(3.5, 1., gl);
+    }
+  }
+  // the glow: the light of the whole ball summed along the ray, kept where the stars are too small to see one by one
+  let bb = oo - b * b; let far = .04 + .96 * ss(.15, .6, px * sqrt(oo) * K * 2.);
+  L += select(vec3f(.6, .75, 1.), vec3f(1., .78, .5), gl) * (exp(-bb / (c0 * c0 * 2.)) * select(.3, 1.2, gl) + exp(-bb * 4.) * .08) * far * ss(1., .5, sqrt(bb)) * step(b, 0.);
+  return L;
+}
 fn nebula(rd: vec3f, i: i32, jit: f32) -> vec4f {
   let A = g.nb[i * 2]; let B = g.nb[i * 2 + 1];
   let o = -A.xyz / A.w; let b = dot(o, rd); let dsc = b * b - (dot(o, o) - 1.);
@@ -918,6 +944,7 @@ fn nebula(rd: vec3f, i: i32, jit: f32) -> vec4f {
   let t0 = max(-b - sqrt(dsc), 0.); let t1 = -b + sqrt(dsc);
   if (t1 <= 0.) { return vec4f(0., 0., 0., 1.); }
   let kind = B.x; let sd = B.y; let hue = B.z;
+  if (kind > 3.5) { return vec4f(cluster(o, rd, kind, sd, A.w) * B.w, 1.); }
   let dt = (t1 - t0) / 22.; var T = 1.; var L = vec3f(0.);
   let rim = mix(vec3f(1., .18, .32), vec3f(.85, .22, .85), hue);
   let ab = select(select(select(.9, 1.3, kind > .5), .15, kind > 1.5), 6., kind > 2.5);
