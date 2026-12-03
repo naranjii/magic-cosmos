@@ -151,7 +151,7 @@ Not yet planned in detail; each could join a goal above.
 
 ## Goal IX — The galaxy *(mostly built)*
 
-Built: the galaxy's shape sets the odds of a star in each cell (arms, bulge, the gaps between, the edge); old yellow stars in the core and ellipticals, more blue ones in the arms; the band in the sky worked out from where you are, with dust lanes; the galaxy from outside, marched through when near and a disc further off; a black hole with a ring of bent light; regions named in the survey and the map; distances in light-years. Still to come: nebulae you fly through, star nurseries and clusters as places, the black hole bending the light behind it.
+Built: the galaxy's shape sets the odds of a star in each cell (arms, bulge, the gaps between, the edge); old yellow stars in the core and ellipticals, more blue ones in the arms; the band in the sky worked out from where you are, with dust lanes; the galaxy from outside, marched through when near and a disc further off; a black hole with a ring of bent light; regions named in the survey and the map; distances in light-years. Nebulae are built too: glowing gas round star nurseries, blue reflection dust, the shells of dying stars and dark clouds, each a place you can see from afar, travel to and fly into. Still to come: star clusters as places, the black hole bending the light behind it.
 
 - **A galaxy**: systems are dense in a disc with spiral arms and a bright bulge, thin between the arms, and stop at its edge. The grid stays; whether a cell holds a system depends on where the cell is in the galaxy.
 - **The galaxy seen from inside**: the band of the baked nebula is replaced by the real thing, worked out from where you are, so the sky changes as you cross the disc.

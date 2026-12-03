@@ -64,8 +64,8 @@ const tNoise = tex(64, 64, 'r8unorm', TU.TEXTURE_BINDING | TU.COPY_DST, { d: 64 
 }
 const NEB = LV > 1 ? 384 : 1024, tNeb = device.createTexture({ size: [NEB, NEB, 6], format: HDR, usage: TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING });
 
-const UB = new Float32Array(1064), UBS = new Float32Array(1064);
-const ubo = device.createBuffer({ size: 4256, usage: BU.UNIFORM | BU.COPY_DST }), uboS = device.createBuffer({ size: 4256, usage: BU.UNIFORM | BU.COPY_DST });
+const UB = new Float32Array(1096), UBS = new Float32Array(1096);
+const ubo = device.createBuffer({ size: 4384, usage: BU.UNIFORM | BU.COPY_DST }), uboS = device.createBuffer({ size: 4384, usage: BU.UNIFORM | BU.COPY_DST });
 const WT = new Float32Array(4), uboW = device.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
 
 const VF = SS.VERTEX | SS.FRAGMENT;
@@ -75,11 +75,11 @@ const bgl0 = device.createBindGroupLayout({ entries: [
   { binding: 4, visibility: VF, texture: { sampleType: 'depth' } },
   { binding: 5, visibility: VF, texture: {} }, { binding: 6, visibility: VF, texture: {} },
   { binding: 7, visibility: VF, texture: { viewDimension: '3d' } }, { binding: 8, visibility: VF, texture: {} },
-  { binding: 9, visibility: VF, texture: { viewDimension: 'cube' } }] });
+  { binding: 9, visibility: VF, texture: { viewDimension: 'cube' } }, { binding: 10, visibility: VF, texture: { viewDimension: '3d' } }] });
 const mkBG0 = (u, sh) => device.createBindGroup({ layout: bgl0, entries: [
   { binding: 0, resource: { buffer: u } }, { binding: 1, resource: sRep }, { binding: 2, resource: sClamp }, { binding: 3, resource: sCmp },
   { binding: 4, resource: sh.createView() }, { binding: 5, resource: tWater.createView() }, { binding: 6, resource: tDetail.createView() },
-  { binding: 7, resource: tVol.createView() }, { binding: 8, resource: tMap.createView() }, { binding: 9, resource: tNeb.createView({ dimension: 'cube' }) }] });
+  { binding: 7, resource: tVol.createView() }, { binding: 8, resource: tMap.createView() }, { binding: 9, resource: tNeb.createView({ dimension: 'cube' }) }, { binding: 10, resource: tNoise.createView() }] });
 const bg0 = mkBG0(ubo, tShadow), bg0s = mkBG0(uboS, tDummy);
 const pl0 = device.createPipelineLayout({ bindGroupLayouts: [bgl0] });
 

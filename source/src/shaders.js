@@ -222,7 +222,7 @@ const S_G = /*wgsl*/`
 // height, map z; kind + a seed in the fraction: 0 geyser, 1 volcano; below 0: none)
 struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f,
   sr0: vec4f, sr1: vec4f, sr2: vec4f, sa: vec4f, pl: vec4f, pl2: vec4f, wt: vec4f, pl3: vec4f, bn: vec4f, bd: array<vec4f, 96>,
-  gy: array<vec4f, 8>, fl: array<vec4f, 64>, an: array<vec4f, 25>, gn: vec4f, gx: array<vec4f, 48> };
+  gy: array<vec4f, 8>, fl: array<vec4f, 64>, an: array<vec4f, 25>, gn: vec4f, gx: array<vec4f, 48>, nb: array<vec4f, 8> };
 // gn: how many galaxies are in gx, how thick the camera's galaxy is where it is (1 at home), how bright galaxies are.
 // gx: three vec4 per galaxy: centre from the camera (star cells) and radius; normal of its disc and kind + 4 tint;
 // arms, twist, phase of the arms, brightness (see galaxyOf in space.js)
@@ -351,6 +351,7 @@ const S_B = S_G + /*wgsl*/`
 @group(0) @binding(7) var tV: texture_3d<f32>;
 @group(0) @binding(8) var tM: texture_2d<f32>;
 @group(0) @binding(9) var tN: texture_cube<f32>;
+@group(0) @binding(10) var tNz: texture_3d<f32>;
 fn shUV(p: vec3f) -> vec3f { let s = g.sm * vec4f(p, 1.); return vec3f(s.x * .5 + .5, .5 - s.y * .5, s.z - .0007); }
 fn shadow1(p: vec3f) -> f32 { if (p.y > 0. || max(abs(p.x), abs(p.z)) > 215.) { return 1.; } let s = shUV(p); return textureSampleCompareLevel(tSh, sS, s.xy, s.z); }
 fn shadow4(p: vec3f) -> f32 {
@@ -895,6 +896,47 @@ fn galaxies(rd: vec3f, px: f32) -> vec3f {
   // (from outside its own galaxy the eye opens up: the others show brighter)
   return c * g.gn.z * (1. + 2.5 * (1. - min(g.gn.y, 1.)));
 }
+// ---- nebulae (nebOf in space.js): up to four, two vec4 each: centre from the camera (star cells) and radius; kind,
+// seed, hue, brightness. Kinds: 0 gas glowing round young stars, 1 dust lit blue by a star, 2 the shell a dying star blew
+// off, 3 a dark cloud. Each is marched along the ray where it meets its ball, so the camera can fly into one.
+// its gas (x) and dust (y) at q (in radii): broad clouds, threads through them, dark lanes
+fn nebD(q: vec3f, kind: f32, sd: f32) -> vec2f {
+  let r = length(q);
+  let n1 = textureSampleLevel(tNz, sR, q * .5 + vec3f(sd * .071, sd * .113, sd * .037), 0.).r;
+  let n2 = textureSampleLevel(tNz, sR, q * 1.4 + vec3f(sd * .053, -sd * .029, sd * .091), 0.).r;
+  if (kind > 1.5 && kind < 2.5) {
+    let rs = length(q * vec3f(1., .78, 1.));
+    return vec2f(exp(-pow((rs - .6 - .14 * n1) / .1, 2.)) * (.3 + 1.4 * n2) * .8, 0.);
+  }
+  let n3 = textureSampleLevel(tNz, sR, q * 3.3 + vec3f(-sd * .041, sd * .067, sd * .019), 0.).r;
+  let fl = 1. - abs(2. * n3 - 1.);
+  if (kind > 2.5) { return vec2f(sat((n1 * .85 + n2 * .5 - .47 - .35 * r * r) * 4.), 0.); }
+  let d = sat((n1 * .85 + n2 * .5 - .6 - .45 * r * r) * 3.6) * (.18 + 1.5 * fl * fl * fl);
+  return vec2f(d, d * ss(.52, .68, n2) * 5.);
+}
+fn nebula(rd: vec3f, i: i32, jit: f32) -> vec4f {
+  let A = g.nb[i * 2]; let B = g.nb[i * 2 + 1];
+  let o = -A.xyz / A.w; let b = dot(o, rd); let dsc = b * b - (dot(o, o) - 1.);
+  if (dsc <= 0.) { return vec4f(0., 0., 0., 1.); }
+  let t0 = max(-b - sqrt(dsc), 0.); let t1 = -b + sqrt(dsc);
+  if (t1 <= 0.) { return vec4f(0., 0., 0., 1.); }
+  let kind = B.x; let sd = B.y; let hue = B.z;
+  let dt = (t1 - t0) / 22.; var T = 1.; var L = vec3f(0.);
+  let rim = mix(vec3f(1., .18, .32), vec3f(.85, .22, .85), hue);
+  let ab = select(select(select(.9, 1.3, kind > .5), .15, kind > 1.5), 6., kind > 2.5);
+  for (var k = 0; k < 22; k++) {
+    let q = o + rd * (t0 + (f32(k) + jit) * dt); let r = length(q);
+    let dd = nebD(q, kind, sd); let d = dd.x; if (d < .002) { continue; }
+    var c = mix(vec3f(.3, .95, .85), rim, ss(.04, .38, r)) * (1. + 2. * exp(-r * r * 14.));
+    if (kind > .5) { c = vec3f(.32, .52, 1.) * (.25 + 1.6 * exp(-r * r * 4.)); }
+    if (kind > 1.5) { c = mix(vec3f(.35, 1., .9), vec3f(1., .42, .18), ss(.5, .75, r)) * .45; }
+    if (kind > 2.5) { c = vec3f(.55, .34, .22) * .22 * ss(.3, 1., r); }
+    L += c * d * T * dt; T *= exp(-(d * ab + dd.y) * dt);
+  }
+  // the star that lights it: a reflection nebula's, a dying star's white dwarf
+  if (kind > .5 && kind < 2.5) { let m = length(o - rd * dot(o, rd)); if (dot(o, rd) < 0.) { L += vec3f(.8, .9, 1.) * exp(-m * m / 2e-4) * 4. * select(1., .5, kind > 1.5); } }
+  return vec4f(L * B.w, T);
+}
 fn ringA(r: f32) -> f32 { return ss(1.32, 1.38, r) * ss(2.4, 2.3, r) * (.3 + .7 * (.5 + .5 * sin(r * 43.)) * (.55 + .45 * sin(r * 13. + 1.))) * (1. - .85 * ss(.035, .0, abs(r - 1.86))); }
 // sv: how much shows of the bright stars, of the dense faint field and of the nebula
 fn space(rd: vec3f, full: bool, sv: vec3f) -> vec3f {
@@ -907,6 +949,8 @@ fn space(rd: vec3f, full: bool, sv: vec3f) -> vec3f {
     c += (stars(rd, 34., px) + stars(rd.zxy, 85., px) * .8) * sv.x * inG;
     if (sv.y > .001) { c += stars(rd.yzx, 170., px) * sv.y * .22 * inG; }
     c += galaxies(rd, px) * sv.x;
+    let nN = i32(g.gn.w); let jit = fract(sin(dot(rd, vec3f(12.9898, 78.233, 37.719))) * 43758.5453);
+    for (var i = 0; i < nN; i++) { let nb = nebula(rd, i, jit); c = c * mix(1., nb.w, sv.x) + nb.rgb * sv.x; }
   }
   return c;
 }

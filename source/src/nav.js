@@ -74,6 +74,10 @@ function pilot(dt) {
       starOf(AP[1], AP[2], AP[3], APS, 0); X = APS[0]; Y = APS[1]; Z = APS[2]; R = APS[3];
       if (!R) { AP[0] = 0; return false; }
       stop = max(R * 40, 2e6);
+    } else if (k === 5) {
+      // a nebula: stop where all of it is in view
+      nebOf(AP[1], AP[2], AP[3], APS2); if (APS2[4] < 0) { AP[0] = 0; return false; }
+      X = APS2[0] * SYS; Y = APS2[1] * SYS; Z = APS2[2] * SYS; stop = 1.7 * APS2[3] * SYS;
     } else {
       // a galaxy: stop where all of it fills the view
       galaxyOf(AP[1], AP[2], AP[3], APS2); if (!APS2[4]) { AP[0] = 0; return false; }
@@ -175,6 +179,9 @@ function sayAhead() {
     if (w.length && discover(w[0])) toast(`✦ New discovery: ${w[0]} · ${SEEN.size} of ${ALLN} known`);
     swimT = 0;
   }
+  // flying into a nebula
+  here(); const ni = nebIn(), nk = ni < 0 ? '' : NBI[ni * 3] + ',' + NBI[ni * 3 + 1] + ',' + NBI[ni * 3 + 2];
+  if (nk !== sayAhead.nb) { sayAhead.nb = nk; if (nk) toast(`✦ Inside the ${nebName(NBI[ni * 3], NBI[ni * 3 + 1], NBI[ni * 3 + 2], NBL[ni * 8 + 4])}`); }
   if (mapK > 0.1) return '';
   if (AP[0]) return '→ ' + apName + ' · ' + howFar(max(apD, 0)) + '   (T stops)';
   return p || label();
@@ -277,6 +284,18 @@ function buildGreat(budget) {
     const q = nGW * 4; GWP[q] = (gwA + a) * GW - cx; GWP[q + 1] = (gwB + b) * GW - cy; GWP[q + 2] = (gwC + c) * GW - cz; GWP[q + 3] = f; nGW++;
   }
 }
+// the nebulae within twelve nebula cells (some 3,000 light-years each way)
+const MNR = 12, MNB = new Float32Array(600 * 6), MNC = new Int32Array(600 * 3), NCOL = ['#ff6f9a', '#86a9ff', '#6ff0d8', '#8a6a50'];
+let nMN = 0;
+function buildNeb() {
+  nMN = 0; const cx = CAMU[0] / SYS, cy = CAMU[1] / SYS, cz = CAMU[2] / SYS, i0 = floor(cx / NBC), j0 = floor(cy / NBC), k0 = floor(cz / NBC);
+  for (let k = -MNR; k <= MNR; k++) for (let j = -MNR; j <= MNR; j++) for (let i = -MNR; i <= MNR && nMN < 600; i++) {
+    if (i * i + j * j + k * k > MNR * MNR) continue;
+    nebOf(i0 + i, j0 + j, k0 + k, NBS); if (NBS[4] < 0) continue;
+    const q = nMN * 6; MNB[q] = NBS[0] - cx; MNB[q + 1] = NBS[1] - cy; MNB[q + 2] = NBS[2] - cz; MNB[q + 3] = NBS[3]; MNB[q + 4] = NBS[4]; MNB[q + 5] = NBS[6];
+    MNC[nMN * 3] = i0 + i; MNC[nMN * 3 + 1] = j0 + j; MNC[nMN * 3 + 2] = k0 + k; nMN++;
+  }
+}
 // the galaxies around: every galaxy within ten web cells, and the threads between near neighbours
 const WR = 10, WG = new Float32Array(21 * 21 * 21 * 6), WC = new Int32Array(21 * 21 * 21 * 3), WL = new Int32Array(21 * 21 * 21 * 4);
 let nWG = 0, nWL = 0;
@@ -314,7 +333,7 @@ function drawMap(a) {
   mc = cos(myaw); ms = sin(myaw); mcp2 = cos(mpit); msp = sin(mpit);
   const aSys = a * (1 - sst(0.06, 0.8, mD)), aSt = a * (1 - sst(60, 380, mD)), aGal = a * sst(30, 400, mD) * (1 - sst(1.5e5, 9e5, mD)), aWeb = a * sst(4e4, 4e5, mD) * (1 - sst(4e6, 2.4e7, mD)), aGW = a * sst(1.2e6, 9e6, mD);
   const mode = mD < 450 ? 0 : mD < 6e4 ? 1 : mD < 4e6 ? 2 : 3;
-  let bs = -1, bd = 40 * dpr;
+  let bs = -1, bd = 40 * dpr, bm = mode;
   // the system: its orbits, at the map's scale
   if (aSys > 0.01) {
     X2.lineWidth = dpr; X2.globalAlpha = aSys * 0.7;
@@ -340,7 +359,7 @@ function drawMap(a) {
       const s = max(1.2 * dpr, WG[q + 3] * ovH * 0.9 / PJ[2] * 0.6);
       X2.globalAlpha = aWeb * min(1, 0.35 + 3e5 / PJ[2]); X2.fillStyle = WCOL[WG[q + 5] | 0];
       if (s < 3 * dpr) X2.fillRect(PJ[0] - s / 2, PJ[1] - s / 2, s, s); else { X2.beginPath(); X2.ellipse(PJ[0], PJ[1], s, s * (WG[q + 4] === 2 ? 0.75 : 0.4), myaw + i, 0, TAU); X2.fill(); }
-      if (mode === 2) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2); if (dd < bd) { bd = dd; bs = i; } }
+      if (mode === 2) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2); if (dd < bd) { bd = dd; bs = i; bm = 2; } }
     }
   }
   // the great web: walls, threads and knots
@@ -350,7 +369,7 @@ function drawMap(a) {
       const q = j * 4; if (!mproj(GWP[q], GWP[q + 1], GWP[q + 2])) continue;
       const f = GWP[q + 3]; X2.globalAlpha = aGW * min(1, 0.1 + 0.7 * f) * clamp(1.6 - 0.6 * PJ[2] / mD, 0.25, 1); X2.fillStyle = f > 0.75 ? '#ffd9a0' : f > 0.45 ? '#ff9fd6' : '#9c86ff';
       X2.fillRect(PJ[0], PJ[1], ps, ps);
-      if (mode === 3 && f > 0.3) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2); if (dd < bd) { bd = dd; bs = j; } }
+      if (mode === 3 && f > 0.3) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2); if (dd < bd) { bd = dd; bs = j; bm = 3; } }
     }
     X2.globalCompositeOperation = 'source-over';
   }
@@ -358,29 +377,42 @@ function drawMap(a) {
   if (aGal > 0.01) for (let j = 0; j < nGP; j++) {
     const q = j * 4; if (!mproj(GP[q], GP[q + 1], GP[q + 2])) continue;
     const c = GP[q + 3]; X2.globalAlpha = aGal * (c === 3 ? 0.35 : c === 2 ? 0.95 : 0.7); X2.fillStyle = GCOL[c]; X2.fillRect(PJ[0], PJ[1], (c === 2 ? 2 : 1.3) * dpr, (c === 2 ? 2 : 1.3) * dpr);
-    if (mode === 1) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2); if (dd < bd) { bd = dd; bs = j; } }
+    if (mode === 1) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2); if (dd < bd) { bd = dd; bs = j; bm = 1; } }
+  }
+  // the nebulae around: soft discs their size, nearer than the stars when the pick is close
+  const aNb = a * sst(3, 25, mD) * (1 - sst(5000, 4e4, mD));
+  if (aNb > 0.01) {
+    X2.globalCompositeOperation = 'lighter';
+    for (let j = 0; j < nMN; j++) {
+      const q = j * 6; if (!mproj(MNB[q], MNB[q + 1], MNB[q + 2])) continue;
+      const s = max(2.2 * dpr, MNB[q + 3] * ovH * 0.9 / PJ[2]); X2.globalAlpha = aNb * (MNB[q + 4] === 3 ? 0.35 : 0.5); X2.fillStyle = NCOL[MNB[q + 4]];
+      X2.beginPath(); X2.arc(PJ[0], PJ[1], s, 0, TAU); X2.fill();
+      if (mode < 2 && aNb > 0.3) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2) - min(s, 30 * dpr); if (dd < bd) { bd = max(dd, 0); bs = j; bm = 4; } }
+    }
+    X2.globalCompositeOperation = 'source-over';
   }
   // the stars around
   if (aSt > 0.01) for (let j = 0; j < nMS; j++) {
     const q = j * 5; if (!mproj(MS[q], MS[q + 1], MS[q + 2])) continue;
     const s = max(1.2, min(5, 9 / PJ[2])) * dpr; X2.globalAlpha = aSt * min(1, 14 / PJ[2] + 0.35); X2.fillStyle = SCOL[MS[q + 3] | 0] || '#fff';
     X2.fillRect(PJ[0] - s / 2, PJ[1] - s / 2, s, s);
-    if (mode === 0) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2); if (dd < bd && aSt > 0.4) { bd = dd; bs = j; } }
+    if (mode === 0) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2); if (dd < bd && aSt > 0.4) { bd = dd; bs = j; bm = 0; } }
   }
   // what is picked, in words (worked out again only when it changes)
-  if (bs !== sel || mode !== selM) {
-    sel = bs; selM = mode; selTxt = '';
-    if (sel >= 0 && mode === 0) { const c = sel * 3, x = MC[c], y = MC[c + 1], z = MC[c + 2], here0 = x === sysX && y === sysY && z === sysZ; selTxt = (x || y || z ? nameOf(x, y, z, 9) : 'The home sun') + ', ' + KIND[MS[sel * 5 + 4]] + (here0 ? ' · this system' : ' · ' + howFar(hypot(MS[sel * 5], MS[sel * 5 + 1], MS[sel * 5 + 2]) * SYS) + ' · click to travel'); }
-    if (sel >= 0 && mode === 1) { const q = sel * 4; selTxt = regionOf(round(CAMU[0] / SYS + GP[q]), round(CAMU[1] / SYS + GP[q + 1]), round(CAMU[2] / SYS + GP[q + 2])) + ' of ' + mgName + ' · ' + howFar(hypot(GP[q], GP[q + 1], GP[q + 2]) * SYS) + ' · click to travel'; }
-    if (sel >= 0 && mode === 2) { const q = sel * 6, c = sel * 3; selTxt = galName(WC[c], WC[c + 1], WC[c + 2]).replace(/^t/, 'T') + ', ' + GKIND[WG[q + 4]] + ' · ' + howFar(hypot(WG[q], WG[q + 1], WG[q + 2]) * SYS) + ' · click to travel'; }
-    if (sel >= 0 && mode === 3) { const q = sel * 4, f = GWP[q + 3]; selTxt = (f > 0.75 ? 'A supercluster' : 'A thread of galaxies') + ' · ' + howFar(hypot(GWP[q], GWP[q + 1], GWP[q + 2]) * SYS) + ' · click to travel'; }
+  if (bs !== sel || bm !== selM) {
+    sel = bs; selM = bm; selTxt = '';
+    if (sel >= 0 && selM === 0) { const c = sel * 3, x = MC[c], y = MC[c + 1], z = MC[c + 2], here0 = x === sysX && y === sysY && z === sysZ; selTxt = (x || y || z ? nameOf(x, y, z, 9) : 'The home sun') + ', ' + KIND[MS[sel * 5 + 4]] + (here0 ? ' · this system' : ' · ' + howFar(hypot(MS[sel * 5], MS[sel * 5 + 1], MS[sel * 5 + 2]) * SYS) + ' · click to travel'); }
+    if (sel >= 0 && selM === 1) { const q = sel * 4; selTxt = regionOf(round(CAMU[0] / SYS + GP[q]), round(CAMU[1] / SYS + GP[q + 1]), round(CAMU[2] / SYS + GP[q + 2])) + ' of ' + mgName + ' · ' + howFar(hypot(GP[q], GP[q + 1], GP[q + 2]) * SYS) + ' · click to travel'; }
+    if (sel >= 0 && selM === 2) { const q = sel * 6, c = sel * 3; selTxt = galName(WC[c], WC[c + 1], WC[c + 2]).replace(/^t/, 'T') + ', ' + GKIND[WG[q + 4]] + ' · ' + howFar(hypot(WG[q], WG[q + 1], WG[q + 2]) * SYS) + ' · click to travel'; }
+    if (sel >= 0 && selM === 4) { const q = sel * 6, c = sel * 3; selTxt = nebName(MNC[c], MNC[c + 1], MNC[c + 2], MNB[q + 4]).replace(/^./, (x) => x.toUpperCase()) + ' · ' + howFar(hypot(MNB[q], MNB[q + 1], MNB[q + 2]) * SYS) + ' · click to travel'; }
+    if (sel >= 0 && selM === 3) { const q = sel * 4, f = GWP[q + 3]; selTxt = (f > 0.75 ? 'A supercluster' : 'A thread of galaxies') + ' · ' + howFar(hypot(GWP[q], GWP[q + 1], GWP[q + 2]) * SYS) + ' · click to travel'; }
   }
   // you are here; what is picked; the scale; where you are; the keys
   X2.globalAlpha = a; X2.strokeStyle = '#ffe6a8'; X2.lineWidth = 1.5 * dpr;
   X2.beginPath(); X2.arc(W2 / 2, H2 / 2, 7 * dpr, 0, TAU); X2.stroke();
   X2.font = `${12 * dpr}px ui-monospace,Consolas,monospace`; X2.textAlign = 'center'; X2.fillStyle = '#f6efff';
   if (sel >= 0) {
-    const ok = mode === 0 ? mproj(MS[sel * 5], MS[sel * 5 + 1], MS[sel * 5 + 2]) : mode === 1 ? mproj(GP[sel * 4], GP[sel * 4 + 1], GP[sel * 4 + 2]) : mode === 2 ? mproj(WG[sel * 6], WG[sel * 6 + 1], WG[sel * 6 + 2]) : mproj(GWP[sel * 4], GWP[sel * 4 + 1], GWP[sel * 4 + 2]);
+    const ok = selM === 4 ? mproj(MNB[sel * 6], MNB[sel * 6 + 1], MNB[sel * 6 + 2]) : selM === 0 ? mproj(MS[sel * 5], MS[sel * 5 + 1], MS[sel * 5 + 2]) : selM === 1 ? mproj(GP[sel * 4], GP[sel * 4 + 1], GP[sel * 4 + 2]) : selM === 2 ? mproj(WG[sel * 6], WG[sel * 6 + 1], WG[sel * 6 + 2]) : mproj(GWP[sel * 4], GWP[sel * 4 + 1], GWP[sel * 4 + 2]);
     if (ok) { const s = 10 * dpr; X2.strokeStyle = '#ffe6a8'; X2.strokeRect(PJ[0] - s, PJ[1] - s, 2 * s, 2 * s); X2.fillText(selTxt, PJ[0], PJ[1] - s - 6 * dpr); }
   }
   const lv = mD < 1.5 ? 0 : mD < 450 ? 1 : mD < 1.5e5 ? 2 : mD < 4e6 ? 3 : 4;
@@ -395,7 +427,7 @@ function drawMap(a) {
 }
 function openMap() {
   if (mapOn) return;
-  here(); galList(); buildStars(); buildGal(); buildWeb();
+  here(); galList(); nebList(); buildStars(); buildGal(); buildWeb(); buildNeb();
   const G = nGL ? GL : null;
   const wB = webB(round(mcx / GW), round(mcy / GW), round(mcz / GW)), onW = wB < 0.02 ? 'at the edge of a great void' : wB < 0.3 ? 'on a wall of galaxies' : wB < 0.75 ? 'on a thread of the cosmic web' : 'in a supercluster';
   mapWhere = (glIn > 0.01 && G ? `you are in ${regionOf(mcx, mcy, mcz)} of ${galName(G[13], G[14], G[15])}, ${GKIND[G[4]] === 'elliptical' ? 'an' : 'a'} ${GKIND[G[4]]} galaxy` : 'you are between the galaxies') + ', ' + onW;
@@ -404,7 +436,8 @@ function openMap() {
 function closeMap() { mapOn = false; mapIn = mapOut = mapL = mapR = 0; }
 function mapGo() {
   if (sel < 0) return;
-  if (selM === 0) { const c = sel * 3; AP[0] = 2; AP[1] = MC[c]; AP[2] = MC[c + 1]; AP[3] = MC[c + 2]; }
+  if (selM === 4) { const c = sel * 3; AP[0] = 5; AP[1] = MNC[c]; AP[2] = MNC[c + 1]; AP[3] = MNC[c + 2]; }
+  else if (selM === 0) { const c = sel * 3; AP[0] = 2; AP[1] = MC[c]; AP[2] = MC[c + 1]; AP[3] = MC[c + 2]; }
   else if (selM === 1) {
     // the star nearest the picked place
     const q = sel * 4, x0 = round(CAMU[0] / SYS + GP[q]), y0 = round(CAMU[1] / SYS + GP[q + 1]), z0 = round(CAMU[2] / SYS + GP[q + 2]);

@@ -35,7 +35,7 @@ const hash3 = (x, y, z, k) => {
 // is the same formula, so the band of light overhead is the galaxy the stars come from.
 // Home: web cell (0, 0, 0), a four-armed spiral 3200 star cells across in radius, with home on an arm two thirds out.
 const GW = 1.2e5, HGC = [-1650, 0, 1180];
-let GLK = 2.5e-4; // how bright the galaxies are in the sky
+let GLK = 2.5e-4, NBK = 3; // how bright the galaxies are in the sky
 const vn3 = (x, y, z, k) => {
   const ix = floor(x), iy = floor(y), iz = floor(z), fx = x - ix, fy = y - iy, fz = z - iz, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz);
   const h = (a, b, c) => hash3(ix + a, iy + b, iz + c, k);
@@ -125,12 +125,12 @@ const galName = (a, b, c) => !a && !b && !c ? 'the home galaxy' : nameOf(a, b, c
 const GKIND = ['', 'spiral', 'elliptical', 'irregular'];
 // GL: up to 16 galaxies drawn in the sky, the camera's own (or nearest) first: per galaxy its centre (star cells,
 // double), radius, kind, normal, arms, twist, phase, tint, brightness, and its web cell
-const GL = new Float64Array(16 * 16), GG = new Float64Array(16); let nGL = 0, glKey = '', glIn = 1;
+const GL = new Float64Array(16 * 16), GG = new Float64Array(16); let nGL = 0, glA = NaN, glB = 0, glC = 0, glIn = 1;
 function galList() {
-  const cx = CAMU[0] / SYS, cy = CAMU[1] / SYS, cz = CAMU[2] / SYS, a0 = round(cx / GW), b0 = round(cy / GW), c0 = round(cz / GW), key = a0 + ',' + b0 + ',' + c0;
+  const cx = CAMU[0] / SYS, cy = CAMU[1] / SYS, cz = CAMU[2] / SYS, a0 = round(cx / GW), b0 = round(cy / GW), c0 = round(cz / GW);
   glIn = min(2, densAt(cx, cy, cz) / DHOME);
-  if (key === glKey) return;
-  glKey = key; nGL = 0;
+  if (a0 === glA && b0 === glB && c0 === glC) return;
+  glA = a0; glB = b0; glC = c0; nGL = 0;
   const cand = [];
   for (let c = -3; c <= 3; c++) for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) {
     galaxyOf(a0 + a, b0 + b, c0 + c, GG); if (!GG[4]) continue;
@@ -139,6 +139,52 @@ function galList() {
   }
   cand.sort((p, q) => q[0] - p[0]);
   for (const [, a, b, c] of cand.slice(0, 16)) { galaxyOf(a, b, c, GG); for (let k = 0; k < 13; k++) GL[nGL * 16 + k] = GG[k]; GL[nGL * 16 + 13] = a; GL[nGL * 16 + 14] = b; GL[nGL * 16 + 15] = c; nGL++; }
+}
+// ---------------------------------------------------------------- nebulae (Goal IX)
+// Space is cut into nebula cells NBC star cells wide (240 light-years); one may hold a cloud of gas, with odds set by
+// how dense its galaxy is there (most in the arms, none between galaxies). Kinds: 0 gas glowing round the young stars
+// born in it (a nursery: its cells hold more stars, most of them blue), 1 dust lit blue by a star, 2 the shell a dying
+// star blew off (small), 3 a dark cloud that hides what is behind it. Nothing is stored.
+const NBC = 48, NBKIND = ['emission nebula', 'reflection nebula', 'planetary nebula', 'dark nebula'];
+// the nebula of cell (i, j, k) into N: centre (star cells), radius, kind (-1: none), seed, hue, brightness
+function nebOf(i, j, k, N) {
+  N[4] = -1;
+  if (!i && !j && !k) return N;
+  const h = (q) => hash3(i, j, k, 70 + q);
+  if (h(0) >= 0.6) return N;
+  const x = (i + 0.25 + 0.5 * h(1)) * NBC, y = (j + 0.25 + 0.5 * h(2)) * NBC, z = (k + 0.25 + 0.5 * h(3)) * NBC;
+  if (h(0) >= min(0.6, 0.45 * Math.pow(densAt(x, y, z) / DHOME, 1.4))) return N;
+  const u = h(5), kind = u < 0.45 ? 0 : u < 0.65 ? 1 : u < 0.85 ? 2 : 3;
+  N[0] = x; N[1] = y; N[2] = z; N[3] = kind === 2 ? 0.5 + 1.1 * h(6) : 5 + 9 * h(6); N[4] = kind; N[5] = h(7) * 97; N[6] = h(8); N[7] = 0.7 + 0.6 * h(9);
+  return N;
+}
+const nebName = (i, j, k, kind) => nameOf(i, j, k, 51) + ' ' + NBKIND[kind];
+// the kind of nebula star cell (ix, iy, iz) lies in (-1: none), cached for the last nebula cell asked about
+const NBT = new Float64Array(8); let nbA = NaN, nbB = 0, nbC = 0;
+function nebAt(ix, iy, iz) {
+  const i = floor(ix / NBC), j = floor(iy / NBC), k = floor(iz / NBC);
+  if (i !== nbA || j !== nbB || k !== nbC) { nebOf(i, j, k, NBT); nbA = i; nbB = j; nbC = k; }
+  return NBT[4] >= 0 && hypot(ix - NBT[0], iy - NBT[1], iz - NBT[2]) < NBT[3] ? NBT[4] : -1;
+}
+// NBL: the four nebulae that look largest from the camera (8 numbers each, as nebOf), their cells in NBI
+const NBL = new Float64Array(32), NBI = new Int32Array(12), NBS = new Float64Array(8), NBQ = [];
+let nNB = 0, nlA = NaN, nlB = 0, nlC = 0;
+function nebList() {
+  const cx = CAMU[0] / SYS, cy = CAMU[1] / SYS, cz = CAMU[2] / SYS, i0 = floor(cx / NBC), j0 = floor(cy / NBC), k0 = floor(cz / NBC);
+  if (i0 === nlA && j0 === nlB && k0 === nlC) return;
+  nlA = i0; nlB = j0; nlC = k0; nNB = 0; NBQ.length = 0;
+  for (let k = -2; k <= 2; k++) for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+    nebOf(i0 + i, j0 + j, k0 + k, NBS); if (NBS[4] < 0) continue;
+    NBQ.push([NBS[3] / max(hypot(NBS[0] - cx, NBS[1] - cy, NBS[2] - cz), 1), i0 + i, j0 + j, k0 + k]);
+  }
+  NBQ.sort((p, q) => q[0] - p[0]);
+  for (let n = 0; n < NBQ.length && n < 4; n++) { const [, a, b, c] = NBQ[n]; nebOf(a, b, c, NBS); NBL.set(NBS, nNB * 8); NBI[nNB * 3] = a; NBI[nNB * 3 + 1] = b; NBI[nNB * 3 + 2] = c; nNB++; }
+}
+// the nebula the camera is inside (-1: none)
+function nebIn() {
+  const cx = CAMU[0] / SYS, cy = CAMU[1] / SYS, cz = CAMU[2] / SYS;
+  for (let i = 0; i < nNB; i++) { const q = i * 8; if (hypot(cx - NBL[q], cy - NBL[q + 1], cz - NBL[q + 2]) < NBL[q + 3] * 0.8) return i; }
+  return -1;
 }
 // the star of cell (ix, iy, iz) into A[o..o+5]: x, y, z, radius (0: the cell is empty), colour, kind
 // kinds: 0 sun, 1 twin suns, 2 red giant, 3 white dwarf, 4 supernova remnant. The four cells next to home are fixed.
@@ -149,12 +195,14 @@ function starOf(ix, iy, iz, A, o) {
   let blue = 0.5;
   if (ty === undefined) {
     // the odds of a star follow its galaxy: 0.65 at home as always, more in the arms and the bulge, none between galaxies
-    const d = densAt(ix, iy, iz), p = min(0.97, 0.65 * d / DHOME), u = hash3(ix, iy, iz, 1);
+    // (inside glowing gas: a nursery, twice as many stars and most of them young and blue)
+    const nk = nebAt(ix, iy, iz), d = densAt(ix, iy, iz), p = min(0.97, 0.65 * d / DHOME * (nk === 0 ? 2 : 1)), u = hash3(ix, iy, iz, 1);
     if (u < 1 - p) { A[o + 3] = 0; return; }
     let v = 0.35 + 0.65 * (u - (1 - p)) / p;
     // old cores and ellipticals: more red giants and white dwarfs; young arms: more blue suns
     const rr = hypot(GSC[0], GSC[2]) / GT[3];
     if (GT[4] === 2 || rr < 0.15) v = 0.35 + 0.65 * sqrt((v - 0.35) / 0.65); else if (GT[4] === 1 && d > DHOME) blue = 0.3;
+    if (nk === 0) blue = 0.08;
     ty = v < 0.62 ? 0 : v < 0.76 ? 1 : v < 0.88 ? 2 : v < 0.95 ? 3 : 4;
   }
   A[o] = (ix + (hash3(ix, iy, iz, 2) - 0.5) * 0.5) * SYS; A[o + 1] = (iy + (hash3(ix, iy, iz, 3) - 0.5) * 0.5) * SYS; A[o + 2] = (iz + (hash3(ix, iy, iz, 4) - 0.5) * 0.5) * SYS;
@@ -395,7 +443,12 @@ function spaceUniforms(m) {
     m[k] = STARS[q] - CAMU[0]; m[k + 1] = STARS[q + 1] - CAMU[1]; m[k + 2] = STARS[q + 2] - CAMU[2]; m[k + 3] = STARS[q + 3];
     m[k + 4] = 1; m[k + 5] = 0; m[k + 6] = STARS[q + 4]; m[k + 7] = 0;
   }
-  galList(); m[868] = nGL; m[869] = glIn; m[870] = GLK;
+  galList(); nebList(); m[868] = nGL; m[869] = glIn; m[870] = GLK; m[871] = nNB;
+  for (let i = 0; i < nNB; i++) {
+    const q = i * 8, k = 1064 + i * 8;
+    m[k] = NBL[q] - CAMU[0] / SYS; m[k + 1] = NBL[q + 1] - CAMU[1] / SYS; m[k + 2] = NBL[q + 2] - CAMU[2] / SYS; m[k + 3] = NBL[q + 3];
+    m[k + 4] = NBL[q + 4]; m[k + 5] = NBL[q + 5]; m[k + 6] = NBL[q + 6]; m[k + 7] = NBL[q + 7] * NBK;
+  }
   for (let i = 0; i < nGL; i++) {
     const q = i * 16, k = 872 + i * 12;
     m[k] = GL[q] - CAMU[0] / SYS; m[k + 1] = GL[q + 1] - CAMU[1] / SYS; m[k + 2] = GL[q + 2] - CAMU[2] / SYS; m[k + 3] = GL[q + 3];
@@ -477,7 +530,7 @@ function scanGround() {
 const SYL = ['ka', 'lo', 'mi', 'ra', 've', 'tu', 'sha', 'no', 'el', 'ar', 'is', 'on', 'ya', 'ze', 'ur', 'ae'];
 const nameOf = (a, b, c, k) => { let s = ''; for (let i = 0, n = 2 + (hash3(a, b, c, k) * 2 | 0); i < n; i++) s += SYL[hash3(a, b, c, k + 7 + i) * 16 | 0]; return s[0].toUpperCase() + s.slice(1); };
 const KIND = ['sun', 'twin suns', 'red giant', 'white dwarf', 'supernova'], WORLD = ['world', 'water world', 'desert world', 'ice world', 'scorched world', 'violet world'];
-const howFar = (d) => d < 1e3 ? (d | 0) + ' m' : d < 1e6 ? (d / 1e3).toFixed(1) + ' km' : d < 1e9 ? (d / 1e6).toFixed(1) + ' thousand km'
+const howFar = (d) => d < 1e3 ? (d | 0) + ' m' : d < 1e6 ? (d / 1e3).toFixed(1) + ' km' : d < 1e7 ? (d / 1e6).toFixed(1) + ' thousand km'
   : d < 1e10 ? (d / 1e7).toFixed(1) + ' light-years' : d < 1e13 ? ((d / 1e7) | 0).toLocaleString('en') + ' light-years' : d < 1e16 ? (d / 1e13).toFixed(2) + ' million light-years' : (d / 1e16).toFixed(2) + ' billion light-years';
 // 4 times a second, not in the frame loop: names the body nearest the middle of the view
 const HT = new Float64Array(4), BT = new Float64Array(4), TGT = new Float64Array(4);
@@ -510,6 +563,10 @@ function label() {
     const q = i * 16, a = GL[q + 13], b = GL[q + 14], c = GL[q + 15];
     if (hypot(CAMU[0] / SYS - GL[q], CAMU[1] / SYS - GL[q + 1], CAMU[2] / SYS - GL[q + 2]) < 1.3 * GL[q + 3]) continue;
     see(GL[q] * SYS, GL[q + 1] * SYS, GL[q + 2] * SYS, GL[q + 3] * SYS * 0.5, galName(a, b, c).replace(/^t/, 'T') + ', ' + GKIND[GL[q + 4]], false, 4, a, b, c);
+  }
+  for (let i = 0; i < nNB; i++) {
+    const q = i * 8, a = NBI[i * 3], b = NBI[i * 3 + 1], c = NBI[i * 3 + 2];
+    see(NBL[q] * SYS, NBL[q + 1] * SYS, NBL[q + 2] * SYS, NBL[q + 3] * SYS * 0.6, nebName(a, b, c, NBL[q + 4]), false, 5, a, b, c);
   }
   if (hitT < 1e30) { TGT.set(HT); tgtName = HN; return hitTxt; }
   // is the way to it clear?
