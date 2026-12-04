@@ -162,7 +162,7 @@ Built: the galaxy's shape sets the odds of a star in each cell (arms, bulge, the
 
 ## Goal X — The cosmic web *(mostly built)*
 
-Built: the web field at two scales (threads inside great walls and voids), one galaxy or none per web cell, kinds by where they are, names, travel between galaxies in seconds, the galaxies around drawn in the sky, and the far map's last level: the great web as a ball of threads 240 million light-years across. Still to come: clusters as places with hot gas between their galaxies, and the web seen in the sky itself from between the galaxies (built: the field marched along each ray out to some 90 million light-years).
+Built: the web field at two scales (threads inside great walls and voids), one galaxy or none per web cell, kinds by where they are, names, travel between galaxies in seconds, the galaxies around drawn in the sky, and the far map's last level: the great web as a ball of threads 240 million light-years across. Built since: clusters of galaxies in the web's knots, named, with hot gas between their galaxies; and the web seen in the sky itself from between the galaxies (built: the field marched along each ray out to some 90 million light-years).
 
 The largest structure known: galaxies are not scattered evenly but strung along filaments around great voids, with clusters where filaments meet (the pictures this goal started from).
 

@@ -186,6 +186,9 @@ function sayAhead() {
   // flying into a nebula
   here(); const ni = nebIn(), nk = ni < 0 ? '' : NBI[ni * 3] + ',' + NBI[ni * 3 + 1] + ',' + NBI[ni * 3 + 2];
   if (nk !== sayAhead.nb) { sayAhead.nb = nk; if (nk) toast(`✦ Inside the ${nebName(NBI[ni * 3], NBI[ni * 3 + 1], NBI[ni * 3 + 2], NBL[ni * 8 + 4])}`); }
+  // among the galaxies of a cluster, out where the web's field is highest
+  const wx = CAMU[0] / SYS / GW, wy = CAMU[1] / SYS / GW, wz = CAMU[2] / SYS / GW, ck = glIn < 0.5 && webF(round(wx), round(wy), round(wz)) > 0.6 ? nameOf(round(wx), round(wy), round(wz), 61) : '';
+  if (ck !== sayAhead.cl) { sayAhead.cl = ck; if (ck) toast(`✦ Among the galaxies of the ${ck} cluster, in its hot gas`); }
   if (mapK > 0.1) return '';
   if (AP[0]) return '→ ' + apName + ' · ' + howFar(max(apD, 0)) + '   (T stops)';
   return p || label();

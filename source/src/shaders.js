@@ -1010,15 +1010,18 @@ fn wv(p: vec3f, k: i32) -> f32 {
   return mix(mix(mix(wh(i.x, i.y, i.z, k), wh(i.x + 1, i.y, i.z, k), u.x), mix(wh(i.x, i.y + 1, i.z, k), wh(i.x + 1, i.y + 1, i.z, k), u.x), u.y),
              mix(mix(wh(i.x, i.y, i.z + 1, k), wh(i.x + 1, i.y, i.z + 1, k), u.x), mix(wh(i.x, i.y + 1, i.z + 1, k), wh(i.x + 1, i.y + 1, i.z + 1, k), u.x), u.y), u.z);
 }
+// (its knots, where the field is highest, are the clusters of galaxies, filled with hot gas)
 fn webSky(rd: vec3f) -> vec3f {
-  var L = vec3f(0.); var t = 1.5; var B = 0.; let jit = fract(sin(dot(rd, vec3f(41.3, 289.1, 113.7))) * 43758.5453);
-  for (var k = 0; k < 40; k++) {
-    let dt = t * .13; let p = g.wc.xyz + rd * (t + jit * .35 * dt);
+  var L = vec3f(0.); var t = .3; var B = 0.; let jit = fract(sin(dot(rd, vec3f(41.3, 289.1, 113.7))) * 43758.5453);
+  for (var k = 0; k < 48; k++) {
+    let dt = t * .13; let p = g.wc.xyz + rd * (t + jit * .12 * dt);
     if (k % 5 == 0) { let q = p / 65.; let r1 = 1. - abs(2. * wv(q, 13) - 1.); let r2 = 1. - abs(2. * wv(q + vec3f(5.1, -2.7, 0.), 14) - 1.); B = pow(r1 * r2, 5.); }
     let q = p / 4.5; let r1 = 1. - abs(2. * wv(q, 11) - 1.); let r2 = 1. - abs(2. * wv(q + vec3f(7.3, 0., 0.), 12) - 1.);
     let f = min(1., pow(r1 * r2, 2.2) * (.15 + 1.4 * sqrt(B)));
     let d = f * f;
-    L += mix(vec3f(.5, .6, 1.), vec3f(1., .78, .55), ss(.45, .85, f)) * d * dt / (1. + t * .02);
+    // in the knots, the clusters of galaxies: the hot gas that fills the space between them, a broad violet haze
+    let hg = ss(.45, .95, f);
+    L += (mix(vec3f(.5, .6, 1.), vec3f(1., .78, .55), ss(.45, .85, f)) * d + vec3f(.55, .4, 1.15) * hg * hg * 4.) * dt / (1. + t * .02);
     t += dt;
   }
   return L * .02;
