@@ -240,7 +240,7 @@ function townAt(x, z) {
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const ix = floor(x / ts) + dx, iz = floor(z / ts) + dz, th = lhash(ix, iz, nS, sd + 180); if (th >= 0.55) continue;
     const cx = (ix + 0.3 + 0.4 * lhash(ix, iz, nS, sd + 181)) * ts, cz = (iz + 0.3 + 0.4 * lhash(ix, iz, nS, sd + 182)) * ts, d = hypot(cx - x, cz - z);
-    if (d >= bd) continue; const y = landH(cx, cz); if (!(y > 2 && y < 140 && hypot(cx, cz) > 320)) continue;
+    if (d >= bd) continue; const y = landH(cx, cz); if (!(siteOk(y, lhash(ix, iz, nS, sd + 183) < 0.5 ? 0 : 1) && hypot(cx, cz) > 320)) continue;
     bd = d; TW.ix = ix; TW.iz = iz; TW.x = cx; TW.z = cz; TW.k = lhash(ix, iz, nS, sd + 183) < 0.5 ? 0 : 1; TW.d = d; TW.ruin = th >= 0.45; TW.nS = nS; TW.sd = sd;
   }
   return bd < 400;
@@ -403,13 +403,25 @@ function bio(T, p) {
 // svV: whose voice (0 the world, then each culture, then the town here, then one being of it); svB: which being
 let svV = 0, svB = 0, sgKey = '', sgHTML = '', hbLast = null;
 // the being whose house the view rests on (pkX, pkZ: the cell the house stands in), or false
-const HB = { T: null, p: null };
+const HB = { T: null, p: null, now: '' };
+// what a figure is seen doing, by the number the shader gives it (see vsB), and which of those a being's doing is
+const WGEN = ['walking the bounds of the town, staff in hand', 'fetching water in a jar', 'splitting firewood', 'weeding the garden rows', 'resting, watching the others work'];
+const wkOf = (s) => /spear|herd|on the road|chasing/.test(s) ? 0 : /carr|to the stores|fetching/.test(s) ? 1 : /carving|dressing|forge|underground|boring|engine|caulking|stringing|kiln/.test(s) ? 2 : /grinding|loom|net|gathering|mending|playing/.test(s) ? 3 : 4;
 function houseBeing() {
   if (bound < 0 || !PH[0] || (pkC !== 4 && pkC !== 7)) return false;
   const G = saga(bound); if (!G.cult.length || !townAt(PH[1], PH[2])) return false;
   if (TW.ruin) return false;
   const T = town(G, TW.ix, TW.iz, TW.k); if (!T.live.length) return false;
-  HB.T = T; HB.p = T.live[(lhash(pkX, pkZ, 1048576, 77) * T.live.length) | 0]; return true;
+  let Ls = T.live; const h = lhash(pkX, pkZ, 1048576, 77); HB.T = T;
+  if (pkC === 7) {
+    // a figure: the being is one of the right age who is now doing what the figure is seen doing, if there is one
+    const cx = floor(pkX / 4), m = pkX - 4 * cx, v = Math.fround(Math.fround(cx * 5 + pkZ * 3 + m * 7) * Math.fround(0.618)), wk = m === 3 ? 5 : ((v - floor(v)) * 5) | 0, now = SAGA.now;
+    const age = Ls.filter((p) => (now - p.b < 14) === (m === 3)); if (age.length) Ls = age;
+    const fit = wk < 5 ? Ls.filter((p) => wkOf(doing(T, p)) === wk) : []; if (fit.length) Ls = fit;
+    HB.p = Ls[(h * Ls.length) | 0]; const d = doing(T, HB.p), late = UB[73] < -0.1;
+    HB.now = late ? (/asleep/.test(d) ? 'out late, on the way home' : d) : wk > 4 || wkOf(d) === wk ? d : WGEN[wk];
+  } else { HB.p = Ls[(h * Ls.length) | 0]; HB.now = doing(T, HB.p); }
+  return true;
 }
 function chronicle(i) {
   const G = saga(i), nv = 1 + G.cult.length + (bound === i ? 2 : 0); svV = ((svV % nv) + nv) % nv;

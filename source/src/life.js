@@ -123,6 +123,10 @@ const HOMEN = { 'Sylvans': ['hut', 'watch tower'], 'Kith': ['stone dome', 'smelt
 // (umbrella, bottle and palm trees stand apart, as on a savannah)
 const DENS = [0.6, 0.3, 0.14, 0.05], THIN_SHAPE = { 2: 0.4, 4: 0.28, 6: 0.45 }, CAP = { trees: 5, bushes: 2, fungi: 2, land: 4 };
 // peoples: where they can arise, and what they are good at. One planet has at most two.
+// where each people builds (see siteOk in the shaders) and how it lays a town out (see the bake)
+const SITE = { 'Sylvans': 3, 'Kith': 2, 'Tide Singers': 1, 'Lumen Weavers': 0 }, LAY = { 'Sylvans': 3, 'Kith': 1, 'Tide Singers': 2, 'Lumen Weavers': 0 }, SLO = [2, 2, 40, 10], SHI = [140, 45, 180, 110];
+const TOWNW = { 'Sylvans': 'steads far apart under the trees of the middle heights', 'Kith': 'a ring of domes round an open yard, up in the hills', 'Tide Singers': 'two rows of houses along one street, by the shore', 'Lumen Weavers': 'a close cluster on any dry ground' };
+function siteOk(y, k) { const f = SHARE.folk && SHARE.folk.length ? SHARE.folk[min(k, SHARE.folk.length - 1)] : null, s = f ? SITE[f.name] : 0; return y > SLO[s] && y < SHI[s]; }
 const PEOPLES = [['Sylvans', 'TW', 'tree-dwellers, wood and fibre crafts'], ['Kith', 'DCV', 'burrowers, miners and smiths'],
   ['Tide Singers', 'W', 'amphibious, shell and coral tools'], ['Lumen Weavers', 'XC', 'crystal and light']];
 const MIND = ['early', 'mid', 'high'], AGE = ['stone age', 'bronze age', 'iron age', 'age of steam', 'electric age', 'orbital age'];
@@ -155,7 +159,7 @@ function putHomes(name, k, age) {
     const q = nFlora++ * 16, s = great ? 1 + 0.15 * age : 1 + 0.08 * age;
     for (let j = 0; j < 11; j++) FLORA[q + j] = b[j];
     FLORA[q + 1] *= s; FLORA[q + 2] *= s; FLORA[q + 3] *= s; FLORA[q + 7] *= 0.4 + 0.12 * age;
-    FLORA[q + 11] = 0.17; FLORA[q + 12] = great; FLORA[q + 13] = 45 + 16 * age; FLORA[q + 14] = 0.9; FLORA[q + 15] = 4 + k;
+    FLORA[q + 11] = 0.17; FLORA[q + 12] = great; FLORA[q + 13] = 45 + 16 * age; FLORA[q + 14] = LAY[name]; FLORA[q + 15] = 4 + k;
   });
 }
 function putFlora(name, cls) {
@@ -199,7 +203,7 @@ function share(i) {
   BNAME.length = nBeast;
   if (folk.length) {
     const h = HOMES[folk[0].name][0]; BEASTS.fill(0, min(nBeast, 5) * 16, 96);
-    BEASTS.set([0.42, 0.33, 0.78, 0.17, 0.2, 0.95, 0, 60322, h[4] * 1.6 + 0.08, h[5] * 1.6 + 0.08, h[6] * 1.6 + 0.08, 0, 1e6, 1e6, 803, 1.1], 80);
+    BEASTS.set([0.42, 0.33, 0.78, 0.17, 0.2, SITE[folk[0].name] + 4 * SITE[(folk[1] || folk[0]).name], 0, 60322, h[4] * 1.6 + 0.08, h[5] * 1.6 + 0.08, h[6] * 1.6 + 0.08, 0, 1e6, 1e6, 803, 1.1], 80);
     BNAME[5] = folk[0].name; BASEH[5] = 3; POP[5] = 1; nBeast = 6;
   }
   for (const b of L.insects) { for (let j = 0; j < 3; j++) BEASTS[96 + j] += BUG[b][j] / L.insects.length; BEASTS[99] = min(1, 0.5 * L.insects.length); }

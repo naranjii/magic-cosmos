@@ -1658,15 +1658,21 @@ fn landP(xz: vec2f, R: f32, sd: u32, amp: f32, sea: f32, v: f32) -> f32 {
   return mix(-70., mix(4., h, ss(180., 950., r)), ss(175., 180., r));
 }
 fn landH(xz: vec2f) -> f32 { return landP(xz, g.pl.x, u32(g.pl.y), g.pl.z, g.pl2.w, g.pl3.y); }
-// Towns: the middle of the settlement of cell tc (x, y) and what it is (z: 0 none, 1 lived in, 2 a ruin); whether the
-// ground there can carry one is asked apart (okT), for that costs the height of the land.
-fn townC(tc: vec2i, nsi: i32, ts: f32, sd: u32) -> vec3f {
-  let hh = lh(tc.x, tc.y, nsi, sd + 180u);
-  if (hh >= .55) { return vec3f(0.); }
-  return vec3f((vec2f(tc) + .3 + .4 * vec2f(lh(tc.x, tc.y, nsi, sd + 181u), lh(tc.x, tc.y, nsi, sd + 182u))) * ts, select(1., 2., hh >= .45));
+// Where a people will build: each has its ground (0 anywhere dry and lowish, 1 by the shore, 2 in the hills, 3 the
+// middle heights). The two peoples' numbers ride in a slot the figure of a person has no use for (see life.js).
+fn siteOk(c: vec2f, who: f32) -> bool {
+  let hC = landH(c); let code = i32(g.an[21].y + .5); let st = select(code % 4, (code / 4) % 4, who > .5);
+  let lo = select(select(select(2., 2., st == 1), 40., st == 2), 10., st == 3); let hi = select(select(select(140., 45., st == 1), 180., st == 2), 110., st == 3);
+  return hC > lo && hC < hi && length(c) > 320.;
 }
-fn okT(c: vec2f) -> bool { let hC = landH(c); return hC > 2. && hC < 140. && length(c) > 320.; }
-fn roadD(p: vec2f, a: vec3f, b: vec3f) -> f32 {
+// Towns: the middle of the settlement of cell tc (x, y), what it is (z: 0 none, 1 lived in, 2 a ruin) and whose (w);
+// whether the ground there can carry one is asked apart (siteOk), for that costs the height of the land.
+fn townC(tc: vec2i, nsi: i32, ts: f32, sd: u32) -> vec4f {
+  let hh = lh(tc.x, tc.y, nsi, sd + 180u);
+  if (hh >= .55) { return vec4f(0.); }
+  return vec4f((vec2f(tc) + .3 + .4 * vec2f(lh(tc.x, tc.y, nsi, sd + 181u), lh(tc.x, tc.y, nsi, sd + 182u))) * ts, select(1., 2., hh >= .45), step(.5, lh(tc.x, tc.y, nsi, sd + 183u)));
+}
+fn roadD(p: vec2f, a: vec4f, b: vec4f) -> f32 {
   if (a.z == 0. || b.z == 0.) { return 1e9; }
   let ab = b.xy - a.xy; return length(p - a.xy - ab * clamp(dot(p - a.xy, ab) / dot(ab, ab), 0., 1.));
 }
@@ -1674,13 +1680,13 @@ fn roadD(p: vec2f, a: vec3f, b: vec3f) -> f32 {
 fn trod(p: vec2f) -> f32 {
   let per = 6.2831853 * g.pl.x; let nS = max(floor(per / 640. + .5), 1.); let ts = per / nS; let nsi = i32(nS); let sd = u32(g.pl.y);
   let tc = vec2i(floor(p / ts)); let A = townC(tc, nsi, ts, sd); var t = 0.;
-  if (A.z > 0.) { let d = length(p - A.xy); if (d < 52.) { if (okT(A.xy)) { t = ss(52., 14., d) * select(.7, .3, A.z > 1.5); } } }
+  if (A.z > 0.) { let d = length(p - A.xy); if (d < 52.) { if (siteOk(A.xy, A.w)) { t = ss(52., 14., d) * select(.7, .3, A.z > 1.5); } } }
   let pw = p + 7. * vec2f(sin(p.y * .023), sin(p.x * .019)); var dm = 1e9; var a = A; var b = A;
   let B = townC(tc + vec2i(1, 0), nsi, ts, sd); var d = roadD(pw, A, B); if (d < dm) { dm = d; b = B; }
   let C = townC(tc + vec2i(0, 1), nsi, ts, sd); d = roadD(pw, A, C); if (d < dm) { dm = d; b = C; }
   let D = townC(tc - vec2i(1, 0), nsi, ts, sd); d = roadD(pw, D, A); if (d < dm) { dm = d; b = D; }
   let E = townC(tc - vec2i(0, 1), nsi, ts, sd); d = roadD(pw, E, A); if (d < dm) { dm = d; b = E; }
-  if (dm < 3.6) { if (okT(a.xy) && okT(b.xy)) { t = max(t, ss(3.6, 1.6, dm) * .7); } }
+  if (dm < 3.6) { if (siteOk(a.xy, a.w) && siteOk(b.xy, b.w)) { t = max(t, ss(3.6, 1.6, dm) * .7); } }
   return t;
 }
 // how frozen the planet is at map latitude z: ice spreads from the poles over the share ice of the globe
@@ -1872,9 +1878,10 @@ const BEN = /*wgsl*/`
 // pixel or instance ij: its cell (x, y) and which of the herd it is (z)
 fn beastCell(ij: vec2i) -> vec3i { return vec3i(vec2i(floor(g.cam.xz / 40.)) - 16 + (ij >> vec2u(1u)), (ij.x & 1) + 2 * (ij.y & 1)); }
 // where animal c is (x, y) and which way it is going (z, w), for a kind that moves at sp m/s
-fn beastP(c: vec3i, sp: f32) -> vec4f {
+fn beastP(c: vec3i, sp: f32) -> vec4f { return beastPt(c, sp, g.cam.w); }
+fn beastPt(c: vec3i, sp: f32, t: f32) -> vec4f {
   let n = 1048576; let sd = u32(g.pl.y) + 150u + u32(c.z) * 7u;
-  let a = lh(c.x, c.y, n, sd) * 6.283; let b = lh(c.x, c.y, n, sd + 1u) * 6.283; let t = g.cam.w;
+  let a = lh(c.x, c.y, n, sd) * 6.283; let b = lh(c.x, c.y, n, sd + 1u) * 6.283;
   let w1 = sp / 13.; let w2 = w1 * .73; let m = f32(c.z) * 1.57 + a;
   return vec4f((vec2f(c.xy) + .5) * 40. + vec2f(sin(t * w1 + a), sin(t * w2 + b)) * 13. + 4. * vec2f(cos(m), sin(m)),
     cos(t * w1 + a) * w1, cos(t * w2 + b) * w2);
@@ -1891,8 +1898,8 @@ fn beastKind(cc: vec2i) -> i32 {
   if (nb == 6 && (i32(g.an[21].w) / 10000) % 10 == 6 && hc > 1.) {
     let per = 6.2831853 * g.pl.x; let nS = max(floor(per / 640. + .5), 1.); let ts = per / nS; let tc = vec2i(floor(ctr / ts)); let nsi = i32(nS); let sd = u32(g.pl.y);
     if (lh(tc.x, tc.y, nsi, sd + 180u) < .45) {
-      let tm = (vec2f(tc) + .3 + .4 * vec2f(lh(tc.x, tc.y, nsi, sd + 181u), lh(tc.x, tc.y, nsi, sd + 182u))) * ts; let hC = landH(tm);
-      if (hC > 2. && hC < 140. && length(tm) > 320. && length(ctr - tm) < 88.) { return 5; }
+      let tm = (vec2f(tc) + .3 + .4 * vec2f(lh(tc.x, tc.y, nsi, sd + 181u), lh(tc.x, tc.y, nsi, sd + 182u))) * ts;
+      if (length(ctr - tm) < 88.) { if (siteOk(tm, step(.5, lh(tc.x, tc.y, nsi, sd + 183u)))) { return 5; } }
     }
   }
   for (var s = 0; s < nb; s++) { let q = g.an[s * 4 + 3]; acc += .14 * (.5 + .5 * popN(q.z)) * step(q.x, hc) * step(hc, q.y); if (r < acc) { return s; } }
@@ -1942,15 +1949,23 @@ const W_BAKE = S_B + LAND_FN + FLN + BEN + /*wgsl*/`
   // History that can be seen: one town in six stands empty and in ruins (the chronicle says why); every town buries
   // its dead together at one side (gv: how thickly the graves stand here); and by three in ten a battle was fought,
   // where stones stand for the fallen round a tall one (mon: this is its cell).
-  var town = 0.; var who = 0.; var dC = 1e9; var mid = false; var ruin = false; var gv = 0.; var mon = false; var clr = 0.; let th = lh(tc.x, tc.y, nsi, sd + 180u);
+  var town = 0.; var who = 0.; var dC = 1e9; var mid = false; var ruin = false; var gv = 0.; var mon = false; var clr = 0.; var hsh = 0.; var wc0 = 40.; let th = lh(tc.x, tc.y, nsi, sd + 180u);
   if (th < .55) {
-    let ctr = (vec2f(tc) + .3 + .4 * vec2f(lh(tc.x, tc.y, nsi, sd + 181u), lh(tc.x, tc.y, nsi, sd + 182u))) * ts; let hC = landH(ctr);
-    if (hC > 2. && hC < 140. && length(ctr) > 320.) {
-      town = 1.; ruin = th >= .45; dC = length(p0 - ctr); who = step(.5, lh(tc.x, tc.y, nsi, sd + 183u)); mid = all(vec2i(floor(ctr / CS)) == c);
+    let ctr = (vec2f(tc) + .3 + .4 * vec2f(lh(tc.x, tc.y, nsi, sd + 181u), lh(tc.x, tc.y, nsi, sd + 182u))) * ts; let w0 = step(.5, lh(tc.x, tc.y, nsi, sd + 183u));
+    if (siteOk(ctr, w0)) {
+      town = 1.; ruin = th >= .45; dC = length(p0 - ctr); who = w0; mid = all(vec2i(floor(ctr / CS)) == c);
       // (the woods stand back from the graves and from the field: clr)
       let ga = lh(tc.x, tc.y, nsi, sd + 185u) * 6.2831853; let gd = vec2f(cos(ga), sin(ga)); let dg = length(p0 - ctr - gd * 78.);
       clr = ss(30., 18., dg);
       if (!far) { gv = ss(17., 13., dg) * .7; }
+      // How its people lay a town out (hsh: how thickly the houses stand here): 0 a cluster thinning to the edge;
+      // 1 a ring round an open yard; 2 two rows along a street; 3 steads far apart, left among the trees
+      var lay = 0; var R0 = 60.; let ns0 = i32(g.bn.w) % 32;
+      for (var s2 = 0; s2 < ns0; s2++) { let q2 = g.fl[s2 * 4 + 3]; if (abs(q2.w - 4. - who) < .25 && q2.x < .5) { lay = i32(q2.z + .5); R0 = q2.y; } }
+      hsh = ss(R0, R0 * .35, dC);
+      if (lay == 1) { hsh = ss(.3 * R0, .42 * R0, dC) * ss(.88 * R0, .7 * R0, dC) * 1.8; }
+      if (lay == 2) { let dv = p0 - ctr; let ax = abs(dot(dv, gd)); hsh = step(5., ax) * step(ax, 14.) * ss(1.5 * R0, 1.1 * R0, abs(dot(dv, vec2f(-gd.y, gd.x)))) * 2.2; }
+      if (lay == 3) { hsh = ss(1.6 * R0, .7 * R0, dC) * .4; wc0 = 14.; }
       if (lh(tc.x, tc.y, nsi, sd + 184u) < .3) {
         let bc = ctr - gd * 100.; let db = length(p0 - bc); clr = max(clr, ss(44., 30., db));
         if (!far) { gv = max(gv, ss(29., 20., db) * .25); mon = all(vec2i(floor(bc / CS)) == c); }
@@ -1966,11 +1981,11 @@ const W_BAKE = S_B + LAND_FN + FLN + BEN + /*wgsl*/`
         if (q.x > .5) { w = select(0., 10., mid); }
         else if (mon) { w = 10.; }
         else if (gv > 0.) { w = gv * step(.72, up); }
-        else if (up > .9 && !mid) { w = g.fl[s * 4 + 2].w * select(1., 6., far) * ss(q.y, q.y * .35, dC) * step(7., dC); }
+        else if (up > .9 && !mid) { w = g.fl[s * 4 + 2].w * select(1., 6., far) * hsh * step(7., dC); }
       }
     } else {
       // (the woods stand back from a settlement)
-      w = floraW(s, p0, h, up, cold, vf) * mix(1., ss(40., 120., dC), town) * (1. - clr);
+      w = floraW(s, p0, h, up, cold, vf) * mix(1., ss(wc0, wc0 * 3., dC), town) * (1. - clr);
       if (far) { w = select(0., min(w * 1.8, 1.), q.w < 1.); }
     }
     w = min(w, 10.);
@@ -1997,6 +2012,12 @@ const W_BAKE = S_B + LAND_FN + FLN + BEN + /*wgsl*/`
   if (c.z == 3) { sc *= .55; }
   // now and then a grazer stands with its head down
   if (diet != 1 && sin(t * .23 + f32(c.z) * 1.7 + lh(c.x, c.y, n, sd + 162u) * 6.) > .35) { st = 1.; }
+  // People: by night most are indoors; by day three in five stand where their work is (which work: see vsB, and
+  // houseBeing in saga.js, which finds the being that is doing it), the others and the children walk about
+  if (k == 5 && (i32(g.an[21].w) / 10000) % 10 == 6) {
+    if (g.sa.y < -.1 && lh(c.x + c.z * 7, c.y, n, sd + 163u) > .25) { return none; }
+    if (c.z != 3 && fract(f32(c.x * 5 + c.y * 3 + c.z * 7) * .618) >= .4) { P = beastPt(c, Q.w, 0.); P = vec4f(P.xy, normalize(P.zw + 1e-5)); st = 1.; }
+  }
   let hu = huntOf(c.xy, k, w);
   if (hu >= 0) {
     // hunters run down the weakest of the other herd; if they catch it they stay to eat
@@ -2149,7 +2170,13 @@ fn lean(v: vec3f, d: vec2f, cs: vec2f) -> vec3f {
   let na = select(B.y * 1.4, -.75, still); var hd = vec3f(bl * .5 + hr * .6 + B.x * sc * cos(na), y0 + B.x * sc * sin(na) + br * .2, 0.);
   var q: vec3f; var nn = nq.xyz; var col = g.an[s + 2].rgb * .7; var ao = .6 + .4 * nq.y; var pc = part;
   // a person stands upright: the head over the shoulders, skin where the robe does not cover (each a shade of its own)
-  let hw = fract(f32(c.x * 5 + c.y * 3 + c.z * 7) * .618); let skin = mix(vec3f(.5, .36, .27), vec3f(.2, .13, .1), fract(f32(c.x * 7 + c.y * 13 + c.z * 5) * .381)) * 1.3;
+  let hw = fract(f32(c.x * 5 + c.y * 3 + c.z * 7) * .618);
+  // what this one is about (wk): 0 walks with a staff, 1 carries a jar on the head, 2 strikes at a block with a tool,
+  // 3 is bent to the ground over a basket, 4 stands; a child (5) has nothing in hand. atw: it is at that work now.
+  var wk = i32(hw * 5.); if (c.z == 3) { wk = 5; }
+  let atw = folk && still && g.sa.y > -.1 && (wk == 2 || wk == 3);
+  let sg = .5 + .5 * sin(g.cam.w * 5.5 + hw * 40.); let sh1 = vec3f(0., y0 + br * .66, br * .66);
+  let hand1 = sh1 + vec3f(ll * mix(.22, .5, sg), ll * mix(.4, -.3, sg), br * .1); let skin = mix(vec3f(.5, .36, .27), vec3f(.2, .13, .1), fract(f32(c.x * 7 + c.y * 13 + c.z * 5) * .381)) * 1.3;
   let cloth = col * (.8 + .5 * fract(f32(c.x * 3 + c.y * 5 + c.z * 11) * .273));
   if (folk) { hd = vec3f(bl * .08, y0 + br * 1.08 + hr * .8, 0.); col = skin; }
   if (part == 0) {
@@ -2172,7 +2199,7 @@ fn lean(v: vec3f, d: vec2f, cs: vec2f) -> vec3f {
     if (folk) {
       // the robe: it hangs from the shoulders, drawn in at the belt, wide at the hem (a short tunic on some), and
       // the hem swings with the step
-      let e = p.xz / max(length(p.xz), 1e-4); let t = .5 - .5 * p.y; let top = y0 + br * 1.08; let bot = mix(y0 - ll - br + .2 * ll, y0 - br * .95, step(.72, hw));
+      let e = p.xz / max(length(p.xz), 1e-4); let t = .5 - .5 * p.y; let top = y0 + br * 1.08; let bot = mix(y0 - ll - br + .2 * ll, y0 - br * .95, step(.7, fract(hw * 13.7)));
       let rr = br * mix(.78, .95, t) * (1. - .16 * exp(-(t - .4) * (t - .4) * 123.)) * min(1., sqrt(max(1. - p.y * p.y, 0.)) * mix(1.7, 4., t));
       q = vec3f(e.x * rr * .8 + sin(ph) * ll * .1 * t * t * mv, mix(top, bot, t), e.y * rr); nn = normalize(vec3f(e.x, .3, e.y)); col = cloth; pc = 13;
     }
@@ -2207,14 +2234,23 @@ fn lean(v: vec3f, d: vec2f, cs: vec2f) -> vec3f {
       // arms: they swing against the legs
       if (k > 1) {
         // what some carry: a staff in the right hand, or a jar on the head
-        if (k == 2 && hw < .3) { q = vec3f(ll * .28, (y0 + br * 1.5) * t, br * 1.15) + ring * .022; pc = 14; }
-        else if (k == 3 && hw > .3 && hw < .5) { q = hd + vec3f(0., hr * (.85 + 1.5 * t), 0.) + ring * hr * (.55 + .5 * sin(t * 2.6)); col = vec3f(.42, .25, .17); pc = 12; }
+        if (k == 2 && wk == 0) { q = vec3f(ll * .28, (y0 + br * 1.5) * t, br * 1.15) + ring * .022; pc = 14; }
+        // at work: the tool in the hand that strikes, and the block it strikes; or the basket on the ground
+        else if (k == 2 && atw && wk == 2) { q = hand1 + normalize(hand1 - sh1) * (.04 + .5 * t) + ring * .028 * (1. + 2.4 * step(.72, t)); pc = 14; }
+        else if (k == 3 && atw && wk == 2) { q = vec3f(ll * .66, .44 * t, br * .2) + ring * .17; col = vec3f(.3, .29, .27); pc = 12; }
+        else if (k == 2 && atw && wk == 3) { q = vec3f(ll * .95, .3 * t, 0.) + ring * (.19 + .09 * t); col = vec3f(.36, .27, .15); pc = 12; }
+        else if (k == 3 && wk == 1) { q = hd + vec3f(0., hr * (.85 + 1.5 * t), 0.) + ring * hr * (.55 + .5 * sin(t * 2.6)); col = vec3f(.42, .25, .17); pc = 12; }
         else { return o; }
       } else {
         // arms in sleeves to below the elbow: they swing against the legs; the one with the staff holds it out
         let sh = vec3f(0., y0 + br * .66, side * br * .66); var sw = sin(ph + f32(k) * 3.14159) * ll * .3;
-        if (k == 1 && hw < .3) { sw = ll * .3; }
-        q = mix(sh, sh + vec3f(sw, -ll * .76, side * br * .22), t) + vec3f(.06 * sin(t * 3.14159) * ll, 0., 0.) + ring * max(br * .13, .03) * mix(1.15, .7, t) * (1. + .4 * step(.95, t)); pc = 11;
+        if (k == 1 && wk == 0) { sw = ll * .3; }
+        var hand = sh + vec3f(sw, -ll * .76, side * br * .22);
+        // one hand up at the jar; the hand that strikes; both hands down at the basket
+        if (k == 0 && wk == 1) { hand = hd + vec3f(0., hr * .95, side * hr * .95); }
+        if (atw && wk == 2 && k == 1) { hand = hand1; }
+        if (atw && wk == 3) { hand = sh + vec3f(ll * .12, -ll * .72, side * br * .1); }
+        q = mix(sh, hand, t) + vec3f(.06 * sin(t * 3.14159) * ll, 0., 0.) + ring * max(br * .13, .03) * mix(1.15, .7, t) * (1. + .4 * step(.95, t)); pc = 11;
         col = mix(cloth, skin, step(.66, t));
       }
     } else if (feat == 1 && k < 2) {
@@ -2235,6 +2271,11 @@ fn lean(v: vec3f, d: vec2f, cs: vec2f) -> vec3f {
       pc = 14;
     } else { return o; }
     if (pc == 14) { col = vec3f(.62, .57, .47); }
+  }
+  // at work the back is bent: a little over the block, low over the basket (the legs stay)
+  if (atw && (part < 5 || part == 11 || part == 12 || (wk == 2 && part == 13))) {
+    let be = select(.22 + .1 * sg, .95 + .08 * sin(g.cam.w * 2.3 + hw * 9.), wk == 3); let pv = y0 - br * .5;
+    let a2 = be * clamp((q.y - pv) / (br * .9), 0., 1.); let dy = q.y - pv; q = vec3f(q.x * cos(a2) + dy * sin(a2), pv - q.x * sin(a2) + dy * cos(a2), q.z);
   }
   let d = normalize(P.zw + vec2f(1e-5, 0.));
   let w = vec3f(q.x * d.x - q.z * d.y, q.y, q.x * d.y + q.z * d.x);

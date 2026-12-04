@@ -301,7 +301,7 @@ function card() {
           else row('Marks', 'a fight no chronicle remembers');
         }
       }
-    } else if (pkC === 7) { title = 'One of the ' + n; if (houseBeing()) { const p = HB.p, a = SAGA.now - p.b; title = p.n; sub = `of clan ${p.clan} · ${HB.T.name} · ${howFar(pkD)}`; row('Is', `${a < 14 ? 'a child' : an(p.tr)}, ${a} years`); row('Now', doing(HB.T, p)); row('Feels', mood(HB.T, p)); if (p.sp >= 0) row('Wed to', HB.T.P[p.sp].n); row('Life', 'I, then the Chronicle tab'); } }
+    } else if (pkC === 7) { title = 'One of the ' + n; if (houseBeing()) { const p = HB.p, a = SAGA.now - p.b; title = p.n; sub = `of clan ${p.clan} · ${HB.T.name} · ${howFar(pkD)}`; row('Is', `${a < 14 ? 'a child' : an(p.tr)}, ${a} years`); row('Now', HB.now); row('Feels', mood(HB.T, p)); if (p.sp >= 0) row('Wed to', HB.T.P[p.sp].n); row('Life', 'I, then the Chronicle tab'); } }
     else if (!known) row('Scan', pkD < scanR() ? 'press F' : 'out of range');
     else if (b) {
       const k = BNAME.indexOf(n), p = k >= 0 ? POP[k] : 1;
@@ -311,8 +311,8 @@ function card() {
       row('Height', l[1] + ' m'); row('Grows', l[11] + '–' + l[12] + ' m up'); if (l[7]) row('Light', 'glows'); if (l[14]) row('Cold', 'frost-hardy');
     } else if (pkC === 4 && SHARE.folk) {
       const f = SHARE.folk.find((x) => n.includes(x.name.replace(/s$/, ''))) || SHARE.folk[0];
-      if (f) { row('Built by', 'the ' + f.name); row('Their way', f.what); }
-      if (houseBeing()) { const p = HB.p, a = SAGA.now - p.b; row('Town', HB.T.name); row('Home of', `${p.n} of clan ${p.clan}, ${a < 14 ? 'a child' : p.tr}, ${a}`); row('Now', doing(HB.T, p)); row('Feels', mood(HB.T, p)); row('Life', 'I, then the Chronicle tab'); }
+      if (f) { row('Built by', 'the ' + f.name); row('Their way', f.what); row('Their towns', TOWNW[f.name]); }
+      if (houseBeing()) { const p = HB.p, a = SAGA.now - p.b; row('Town', HB.T.name); row('Home of', `${p.n} of clan ${p.clan}, ${a < 14 ? 'a child' : p.tr}, ${a}`); row('Now', HB.now); row('Feels', mood(HB.T, p)); row('Life', 'I, then the Chronicle tab'); }
     }
     if (known && bound >= 0 && (b || l)) { const cs = saga(bound).cult; if (cs.length) row('Called', cs.map((C) => { const c = called(C, n); return `“${c.w}”${c.g ? ' (' + c.g + ')' : ''} by the ${C.f.name}`; }).join('<br>')); }
     if (known && (b || l)) row('Yields', yieldOf(n));

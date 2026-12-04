@@ -7,7 +7,7 @@
 **Then pick a star and go there.** Every bright steady point in the sky is a sun with planets of its own, and you can land on them and dive into their seas.
 
 One continuous world in your browser: a kelp forest under water, floating islands in a pink and blue sky, a band of glowing mist, and above it an asteroid belt turning around a crystal monolith under a ringed giant.
-All of it is made by code: no images, no 3D models, no sound files. The whole world fits in **one 296 KB HTML file**.
+All of it is made by code: no images, no 3D models, no sound files. The whole world fits in **one 300 KB HTML file**.
 
 Magic Cosmos is built on [Abyssal Garden](https://github.com/Noniv/abyssal-garden) by Maksymilian Dendura, which supplies the renderer and the whole underwater world. This project adds everything above the surface.
 
@@ -80,6 +80,8 @@ Where a planet has enough to eat a people arises on it (the home planet always h
 - **A language of its own**: its sounds, the shape of its words, and a word for everything that lives and lies on its planet. Some words are old; others were forged by one being from two plainer words ("swift-tooth") and spread. A town has a few words nobody else uses, known to those their forger shared them with.
 - **Resources**: every animal, plant, mineral and insect yields something (hide, bone, antler, wool, wood, fruit, ore, lamp oil), and what a people can make depends on its age and on what its planet gives: a bone and obsidian sword, an iron scimitar, a goblet of shell, a coffin of spiral pine, a musket. A few works are remembered by name.
 - **Beings**: each town is lived through year by year from its founding. People are born to parents, take up a trade (often a parent's), wed, have children, make things, go on journeys, fight in the planet's wars, live through its eruptions and droughts, and die. So everyone has a family, a temper, tastes, a fear, a friend, sometimes someone they cannot forgive, and a mood that follows from the last few years. They walk their settlements; look at one, or at a house, and the card says who it is, what they are doing and how they feel.
+- **Each people builds its own way**: Sylvans in steads far apart under the trees of the middle heights, Kith in a ring of domes round an open yard up in the hills, Tide Singers in two rows along one street by the shore, Lumen Weavers in a close cluster.
+- **At work**: by day most people stand at their work and you can see what it is (striking a block with a tool, bent over a basket, a jar on the head, a staff in hand); look at one and the card names the being who is doing just that. By night most are indoors.
 - **History you can see**: one town in six stands in ruins, left in a year and for a reason its chronicle gives; every town has its graves at one side, and each grave is someone who lived there (look at one to read who); where a battle was fought, stones stand round a tall one and tell of the war; old roads run from town to town over trodden ground.
 - **Three chronicles**, in the survey's fifth tab (`←` `→` change whose telling, `↑` `↓` the being):
   - **The world** tells what happened, with the true numbers.
