@@ -7,7 +7,7 @@
 **Then pick a star and go there.** Every bright steady point in the sky is a sun with planets of its own, and you can land on them and dive into their seas.
 
 One continuous world in your browser: a kelp forest under water, floating islands in a pink and blue sky, a band of glowing mist, and above it an asteroid belt turning around a crystal monolith under a ringed giant.
-All of it is made by code: no images, no 3D models, no sound files. The whole world fits in **one 221 KB HTML file**.
+All of it is made by code: no images, no 3D models, no sound files. The whole world fits in **one 232 KB HTML file**.
 
 Magic Cosmos is built on [Abyssal Garden](https://github.com/Noniv/abyssal-garden) by Maksymilian Dendura, which supplies the renderer and the whole underwater world. This project adds everything above the surface.
 

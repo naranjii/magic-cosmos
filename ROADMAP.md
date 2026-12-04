@@ -142,14 +142,14 @@ Later, peoples that reach the orbital age can meet across planets, and the chron
 ## Ideas to fill the cosmos
 
 Not yet planned in detail; each could join a goal above.
-- **Comets** with tails that point away from their sun; **rogue planets** between systems; **ringed moons**.
+- **Ringed moons**; comets that break up or graze their star.
 - **Nebulae you fly into**, lit by the young stars inside; **dust storms** on desert worlds; **auroras** on worlds with strong fields.
 - **Ruins** of peoples that are gone (the chronicle says who), **derelict ships** in orbit, **beacons** that point to wormholes.
 - **Giant life**: sky whales on gas giants, kelp forests on water worlds, crystal reefs on violet worlds, burrowers that leave tunnels.
 - **Seasons and weather fronts** that move herds; **migrations** across a continent; **night life** that only comes out in the dark.
-- **A logbook**: discoveries with where and when they were made, and places marked to travel back to.
+- **The logbook** could also hold discoveries, with where and when they were made, and places marked by hand.
 
-## Goal XI — Wonders between the stars *(being built)*
+## Wonders between the stars *(built)*
 
 Each is drawn from the same seeds as everything else, so nothing is stored, and each is a place to find and travel to.
 
@@ -159,7 +159,7 @@ Each is drawn from the same seeds as everything else, so nothing is stored, and 
 - **Ruins** *(built)*: a ringworld broken into arcs (ray against a cylinder: green inner face under cloud, dark plated outer face with a few lights) or an unfinished shell of panels and struts round about one plain sun in twelve; rows of beacons pulsing along a thread of light far out from one star in twenty; named, travelled to, a note on arrival.
 - **Pulsars and binary stars** *(built)*: the star in a supernova's remnant is a pulsar, its beams widening cones spun fast that flash when they cross the camera; 45% of twin suns are a white dwarf pulling a stream of gas off its partner into a turning disc.
 - **Supernova remnants** as places *(built)*: a new kind of nebula, one in eleven: a hollow ragged shell of filaments (two scales of noise ridges), teal inside and pink at the rim, the pulsar flickering at its heart; seen from afar, travelled to, flown into.
-- **Polish**: tuning all of it to the frame budget.
+- **Polish**: each of these is skipped where it is too far off to cover a pixel (also what keeps 32-bit floats from overflowing out between the galaxies). Still to do: timing all of it against the frame budget on real hardware with `B`.
 
 ## Goal IX — The galaxy *(mostly built)*
 
