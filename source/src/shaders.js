@@ -1065,7 +1065,8 @@ fn space(rd0: vec3f, full: bool, sv: vec3f) -> vec3f {
 // (g.bd, four vec4 each: place from the camera and radius; kind, seed, palette or colour, ring or beams; height of the
 // relief, sea level; where its light comes from). Kinds: 1 sun, 2 planet, 3 moon, 4 supernova shell, 5 only the ring
 // (of the planet the camera is on), 6 comet (its third vec4: which way it moves, how awake it is), 7 rogue world,
-// 8 ruins (palette: which kind; third vec4: its axis). Planets are coloured by the same formula their ground is made from.
+// 8 ruins (palette: which kind; third vec4: its axis), 9 a derelict ship (third vec4: its axis), 10 a wormhole's mouth
+// (palette: the colour of the star at its other end). Planets are coloured by the same formula their ground is made from.
 const BAX = vec3f(.3162, .9487, 0.);
 const STC = array<vec3f, 4>(vec3f(1., .70, .36), vec3f(.42, .66, 1.), vec3f(1., .30, .10), vec3f(.85, .92, 1.));
 fn sunS(n: vec3f, rd: vec3f, k: i32) -> vec3f {
@@ -1169,13 +1170,52 @@ fn dshell(rd: vec3f, P: vec3f, R: f32, n: vec3f, sd: f32, px: f32, bt: f32) -> v
   }
   return vec4f(0.);
 }
+// a derelict ship, as a distance: p in units of its half-length, its long axis along x. A spine with tanks, a bridge
+// at the bow, an engine bell aft, and a wheel on four spokes with a third of it torn away.
+fn wreckD(p: vec3f, sd: f32) -> f32 {
+  let rr = length(p.yz); let a = atan2(p.z, p.y);
+  var d = max(rr - .06 - .03 * step(p.x, -.15), abs(p.x) - .8);
+  d = min(d, length(p - vec3f(.8, 0., 0.)) - .13);
+  d = min(d, max(abs(rr - .1 - (-.78 - p.x) * 1.1) - .012, max(-.98 - p.x, p.x + .78)));
+  d = min(d, length(vec3f(abs(p.x + .4) - .14, p.y, p.z)) - .125);
+  let wh = max(length(vec2f(rr - .5, p.x - .15)) - .05, (.44 - vN(vec3f(cos(a), sin(a), sd) * 1.7)) * .6);
+  let sk = max(length(vec2f(p.x - .15, min(abs(p.y), abs(p.z)))) - .016, rr - .5);
+  d = min(d, min(wh, sk));
+  // a hole blown in the bridge
+  return max(d, .11 - length(p - vec3f(.86, .09, .05)));
+}
+fn wreck(rd: vec3f, P: vec3f, R: f32, n: vec3f, sd: f32, px: f32, bt: f32, L: vec3f) -> vec4f {
+  let b = dot(P, rd); let m2 = dot(P, P) - b * b;
+  if (m2 > R * R) { return vec4f(0.); }
+  let hc = sqrt(R * R - m2); let t0 = max(b - hc, 0.); let t1 = min(b + hc, bt);
+  if (t1 <= t0) { return vec4f(0.); }
+  // its own frame, tumbling slowly end over end
+  let e1 = normalize(cross(n, select(vec3f(1., 0., 0.), vec3f(0., 0., 1.), abs(n.x) > .9))); let e2 = cross(n, e1);
+  let ca = cos(g.cam.w * .03 + sd); let sa = sin(g.cam.w * .03 + sd); let a0 = n * ca + e2 * sa; let a2 = e2 * ca - n * sa;
+  let ro = vec3f(dot(-P, a0), dot(-P, e1), dot(-P, a2)) / R; let rl = vec3f(dot(rd, a0), dot(rd, e1), dot(rd, a2));
+  let Ll = vec3f(dot(L, a0), dot(L, e1), dot(L, a2));
+  var s = t0 / R; var hit = false;
+  for (var k = 0; k < 48; k++) {
+    let d = wreckD(ro + rl * s, sd);
+    if (d < max(.0015, px * s)) { hit = true; break; }
+    s += d; if (s > t1 / R) { break; }
+  }
+  if (!hit) { return vec4f(0.); }
+  let q = ro + rl * s; let e = max(.003, px * s * 2.); let d0 = wreckD(q, sd);
+  let nl = normalize(vec3f(wreckD(q + vec3f(e, 0., 0.), sd) - d0, wreckD(q + vec3f(0., e, 0.), sd) - d0, wreckD(q + vec3f(0., 0., e), sd) - d0));
+  // plating in panels, scorched in patches; a very few lights still burn
+  let pn = h3(floor(q * vec3f(22., 30., 30.)) + sd).x; let sc = ss(.45, .7, vN(q * 5. + sd));
+  var col = mix(vec3f(.34, .35, .38), vec3f(.2, .13, .09), sc) * (.65 + .5 * pn) * (max(dot(nl, Ll), 0.) * 1.5 + .025 + .05 * sat(nl.y * .5 + .5));
+  col += vec3f(1., .75, .4) * step(.996, h3(floor(q * vec3f(90., 70., 70.)) + sd).y) * (.6 + .4 * sin(g.cam.w * 3. + pn * 40.)) * 1.5;
+  return vec4f(col, 1.);
+}
 // c0: what is behind; nothing further than tmax is drawn
 fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
   var c = c0; var bt = tmax; var bi = -1; var ba = 0.; let n = i32(g.bn.x); let t = g.cam.w;
   for (var i = 0; i < n; i++) {
     let P = g.bd[i * 4]; let Q = g.bd[i * 4 + 1]; let ty = i32(Q.x);
     let b = dot(P.xyz, rd);
-    if ((ty > 3 && ty != 6 && ty != 7) || (b < 0. && dot(P.xyz, P.xyz) > P.w * P.w)) { continue; }
+    if ((ty > 3 && ty != 6 && ty != 7) || ty > 7 || (b < 0. && dot(P.xyz, P.xyz) > P.w * P.w)) { continue; }
     let dm = length(cross(P.xyz, rd));
     if (ty == 1 && b > 0.) {
       // a sun's corona; from far away a steady point of light to steer by
@@ -1305,6 +1345,28 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
         var r: vec4f;
         if (v == 0) { r = ringworld(rd, P.xyz, P.w, S.xyz, Q.y, px, bt); } else { r = dshell(rd, P.xyz, P.w, S.xyz, Q.y, px, bt); }
         c = mix(c, r.xyz, r.w);
+      }
+    }
+    if (ty == 9 && dot(P.xyz, P.xyz) < P.w * P.w * 1e7) {
+      let r = wreck(rd, P.xyz, P.w, g.bd[i * 4 + 2].xyz, Q.y, px, bt, g.bd[i * 4 + 3].xyz);
+      c = mix(c, r.xyz, r.w);
+    }
+    if (ty == 10 && dot(P.xyz, P.xyz) < P.w * P.w * 1e9) {
+      // A wormhole's mouth: a ball that shows the sky of the place it leads to. Through its middle that sky is seen
+      // straight; towards its rim the light has been bent further and further round the throat, so the far sky is
+      // wound up there in rings. The star of the far system shines through, and a thin ring of light marks the rim.
+      let b = dot(P.xyz, rd); let dm = length(cross(P.xyz, rd)); let R = P.w; let u = dm / R;
+      if (b > 0. && b - sqrt(max(R * R - dm * dm, 0.)) < bt) {
+        if (u < 1.) {
+          let nr = normalize(rd * (b - sqrt(R * R - dm * dm)) - P.xyz); let cx = cross(nr, rd); let ax = cx / max(length(cx), 1e-5);
+          let al = 1.3 * u * u / (1.04 - u);
+          let d1 = rd * cos(al) + cross(ax, rd) * sin(al); let d2 = vec3f(d1.z, -d1.x, d1.y);
+          let fs = normalize(vec3f(.3, .2, 1.)); let mu = max(dot(d1, fs), 0.);
+          var w = space(d2, true, vec3f(1.)) * 1.6 + STC[i32(Q.z)] * (pow(mu, 3000.) * 40. + pow(mu, 40.) * .5 + pow(mu, 4.) * .06);
+          w += vec3f(.5, .7, 1.) * pow(u, 10.) * .8;
+          c = mix(c, w, ss(1., .985, u));
+        }
+        c += vec3f(.6, .8, 1.) * (exp(-pow((u - 1.) / .012, 2.)) * 1.5 + exp(-max(u - 1., 0.) * 6.) * .08 * step(1., u) + exp(-pow(dm / (b * px * 1.5), 2.)) * .8);
       }
     }
     if (ty == 4) {

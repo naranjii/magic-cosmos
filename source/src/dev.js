@@ -42,6 +42,8 @@
   // sysWith(fn, f, t): the nearest system with a body for which fn(o, i) holds (o: its place in BODY); the camera f
   // radii off that body, looking at it
   window.sysWith = (fn, f = 4, R = 14) => { for (let r = 0; r < R; r++) for (let z = -r; z <= r; z++) for (let y = -1; y <= 1; y++) for (let x = -r; x <= r; x++) { if (max(abs(x), abs(z)) !== r) continue; fillSystem(x, y, z); if (!TS[3]) continue; moveBodies(F[TIME]); for (let i = 0; i < nBody; i++) if (fn(i * 16, i)) { const o = i * 16, d = BODY[o + 3] * f; CAMU[0] = BODY[o] + d * 0.6; CAMU[1] = BODY[o + 1] + d * 0.45; CAMU[2] = BODY[o + 2] + d * 0.66; DIRU[0] = -0.6; DIRU[1] = -0.45; DIRU[2] = -0.66; settle(0); return [x, y, z, i, BODY[o + 3] | 0]; } } return null; };
+  // toB(i, f): the camera f radii off body i of this system, looking at it
+  window.toB = (i, f = 4, ax = 0.6, ay = 0.45, az = 0.66) => { const o = i * 16, d = BODY[o + 3] * f; CAMU[0] = BODY[o] + d * ax; CAMU[1] = BODY[o + 1] + d * ay; CAMU[2] = BODY[o + 2] + d * az; const l = hypot(ax, ay, az); DIRU[0] = -ax / l; DIRU[1] = -ay / l; DIRU[2] = -az / l; settle(0); return [BODY[o + 4], BODY[o + 3] | 0, BODY[o + 8]]; };
   // finds the nearest place where the ground is between lo and hi, from r0 m out, in a spiral
   window.find = (lo, hi, r0 = 400) => { for (let r = r0; r < 30000; r += 97) for (let a = 0; a < TAU; a += 120 / r) { const x = F[CX] + cos(a) * r, z = F[CZ] + sin(a) * r, y = landH(x, z); if (y > lo && y < hi) return [x | 0, y | 0, z | 0]; } return null; }; window.sp = () => [bound, sysX, sysY, sysZ, nBody, F[NEARB]]; window.shot = () => { menu = false; body.className = 'g'; }; window.UB = UB; window.BODY = BODY; window.fillSystem = fillSystem; window.F = F;
   addEventListener('keydown', (e) => {

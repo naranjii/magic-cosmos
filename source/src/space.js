@@ -236,6 +236,35 @@ function cometPos(o, E) {
   const x = a * (cos(E) - e), y = a * sqrt(1 - e * e) * sin(E), u = x * cos(w) - y * sin(w), v = x * sin(w) + y * cos(w);
   CPO[0] = u; CPO[1] = v * sin(i); CPO[2] = v * cos(i);
 }
+// Wormholes: some systems have a mouth, and its twin is in another system on the same line of cells (so each end finds
+// the other from where it is, and nothing is stored): a few dozen cells off, or, on some lines, across the galaxy.
+// Returns the twin's cell along x, or null; its star is left in WMT. The home system's line always has one.
+const WMT = new Float32Array(6);
+function wormOf(ix, iy, iz) {
+  const far = hash3(0, iy, iz, 230) < 0.15, K = round((hash3(0, iy, iz, 231) * 2 - 1) * (far ? 3000 : 40)), tx = K - ix;
+  if (tx === ix || (hash3(min(ix, tx), iy, iz, 232) > 0.14 && (iy || iz || (ix && tx)))) return null;
+  starOf(tx, iy, iz, WMT, 0); return WMT[3] ? tx : null;
+}
+// (kind 10; its twin's cell is kept in amp, o+8, the colour of the twin's star in the palette)
+function addWorm(ix, iy, iz) {
+  const tx = wormOf(ix, iy, iz); if (tx === null || nBody >= 16) return;
+  const h = (k) => hash3(ix, iy, iz, k), a = h(233) * TAU, d = 3.4e6 + 1.5e6 * h(234);
+  addBody(scx + cos(a) * d, scy + (h(235) - 0.5) * d * 0.6, scz + sin(a) * d, 5000 + 4000 * h(236), 10, 600 + (h(237) * 90 | 0), WMT[4], 0, tx, 0, -1, 0, 0, 0, 0);
+}
+const wormName = (i) => { const tx = BODY[i * 16 + 8]; return 'Wormhole to ' + (!tx && !sysY && !sysZ ? 'the home system' : nameOf(tx, sysY, sysZ, 9)); };
+// Through a wormhole (body i): the camera comes out of the twin mouth in the other system, moving as it moved
+function warp(i, t) {
+  const o = i * 16, tx = BODY[o + 8], was = bound; hold();
+  let dx = VU[0], dy = VU[1], dz = VU[2], l = hypot(dx, dy, dz);
+  if (l < 1) { dx = BODY[o] - CAMU[0]; dy = BODY[o + 1] - CAMU[1]; dz = BODY[o + 2] - CAMU[2]; l = hypot(dx, dy, dz) || 1; }
+  const vx = DIRU[0], vy = DIRU[1], vz = DIRU[2];
+  fillSystem(tx, sysY, sysZ); moveBodies(t);
+  for (let j = 0, q = 0; j < nBody; j++, q += 16) if (BODY[q + 4] === 10) {
+    const R = BODY[q + 3] * 1.3; CAMU[0] = BODY[q] + dx / l * R; CAMU[1] = BODY[q + 1] + dy / l * R; CAMU[2] = BODY[q + 2] + dz / l * R;
+  }
+  DIRU[0] = vx; DIRU[1] = vy; DIRU[2] = vz; attach(-1, was >= 0); here(); apBlur = 0.85;
+  toast('✦ Through the wormhole, to ' + (!sysX && !sysY && !sysZ ? 'the home system' : 'the system of ' + nameOf(sysX, sysY, sysZ, 9)));
+}
 // the bodies of the system in cell (ix, iy, iz) into BODY; body 0 is always its (first) star
 function fillSystem(ix, iy, iz) {
   nBody = 0; sysX = ix; sysY = iy; sysZ = iz; starOf(ix, iy, iz, TS, 0);
@@ -249,6 +278,8 @@ function fillSystem(ix, iy, iz) {
     addBody(0, 0, 0, 5000, 2, 21, 4, 0, 0.8, 0.46, 0, 3.4e5, 1.0, 0.0006, 0.05, 0, 1);         // a scorched world near the sun: lava seas
     addBody(0, 0, 0, 14000, 2, 33, 2, 0, 1.2, 0.22, 0, 1.6e6, 4.0, 0.0002, 0.08, 0.22, 0.15);  // a desert world, frozen at the poles
     addBody(0, 0, 0, 22000, 2, 45, 3, 1, 1.0, 0.42, 0, 2.8e6, 2.2, 0.0001, -0.06, 1, 0.1);     // a ringed ice world, frozen all over
+    addWorm(0, 0, 0);
+    addBody(0, 0, 0, 900, 9, 77, 0, 0, 0.6, 0.5, 6, 14000 * 2.4, 1, 0.012, 0.3, 0.62);         // a derelict ship round the desert world
     addComets(0, 0, 0);
     return;
   }
@@ -275,6 +306,13 @@ function fillSystem(ix, iy, iz) {
       (0.5 + h(70 + p)) * min(1.1, 0.2 + R / 9000), sea, par, orr, h(90 + p) * TAU, (h(95 + p) < 0.5 ? -40 : 40) / sqrt(orr) / sqrt(orr) * 6, (h(100 + p) - 0.5) * 0.3,
       ice, pal === 4 ? 1 : vu < 0.45 ? 0.15 + 0.7 * h(141 + p) : 0);
     if (h(110 + p) < 0.5) addBody(0, 0, 0, R * (0.06 + 0.08 * h(120 + p)), 3, p + 3, 0, !ring && h(135 + p) < 0.22 ? 1 : 0, 0, 0, k, R * (ring ? 5 : 3.2), h(130 + p) * TAU, 0.03, 0.2);
+  }
+  addWorm(ix, iy, iz);
+  // a derelict ship (kind 9), in about one system in eight: adrift in orbit round one of the planets, slowly tumbling
+  // (its long axis is kept as the ruins keep theirs)
+  if (h(240) < 0.13 && nBody < 16) {
+    let k = -1; for (let i = 0, c = h(241) * 5 | 0; i < nBody; i++) if (BODY[i * 16 + 4] === 2) { k = i; if (c-- <= 0) break; }
+    if (k >= 0) { const u = h(242) * 2 - 1, a = h(243) * TAU, s = sqrt(1 - u * u), R = BODY[k * 16 + 3]; addBody(0, 0, 0, 500 + 900 * h(244), 9, 700 + (h(245) * 90 | 0), 0, 0, s * cos(a), u, k, R * (2.1 + h(246)), h(247) * TAU, 0.012, 0.3, s * sin(a)); }
   }
   addComets(ix, iy, iz);
   // Ruins, rare: what someone built here and left. Round a plain sun, a ringworld broken into arcs (0) or a shell begun
@@ -402,6 +440,7 @@ function universe(t) {
   const np = nearestPlanet(), mb = bound < 0 ? 1e30 : F[CY] / RB();
   if (np >= 0 && np !== bound && npm < (bound < 0 ? 3 : 0.8 * mb)) { hold(); attach(np, 1); here(); }
   else if (bound >= 0 && mb > 4) { hold(); attach(-1, 1); here(); }
+  for (let i = 0, o = 0; i < nBody; i++, o += 16) if (BODY[o + 4] === 10 && hypot(CAMU[0] - BODY[o], CAMU[1] - BODY[o + 1], CAMU[2] - BODY[o + 2]) < 0.92 * BODY[o + 3]) { warp(i, t); break; }
   if (bound >= 0 && F[CY] > 0) nb = F[CY];
   for (let i = 0, o = 0; i < nBody; i++, o += 16) if (i !== bound && (BODY[o + 4] < 4 || BODY[o + 4] > 6)) {
     const d = abs(hypot(CAMU[0] - BODY[o], CAMU[1] - BODY[o + 1], CAMU[2] - BODY[o + 2]) - BODY[o + 3]); if (d < nb) nb = d;
@@ -611,6 +650,13 @@ function ruinNear() {
   for (let i = 0, o = 0; i < nBody; i++, o += 16) if (BODY[o + 4] === 8 && hypot(CAMU[0] - BODY[o], CAMU[1] - BODY[o + 1], CAMU[2] - BODY[o + 2]) < 3 * BODY[o + 3]) return ruinName(i);
   return '';
 }
+const wreckName = (i) => 'The wreck of the ' + nameOf(sysX, sysY, sysZ, 60 + i);
+// the wreck or wormhole the camera is near ('' if none)
+function wonderNear() {
+  for (let i = 0, o = 0; i < nBody; i++, o += 16) if (BODY[o + 4] > 8 && hypot(CAMU[0] - BODY[o], CAMU[1] - BODY[o + 1], CAMU[2] - BODY[o + 2]) < (BODY[o + 4] === 9 ? 6 : 12) * BODY[o + 3])
+    return BODY[o + 4] === 9 ? wreckName(i).replace(/^T/, 't') + ', a ship adrift: whoever flew it is long gone' : 'A wormhole: fly into it to come out by ' + wormName(i).slice(12);
+  return '';
+}
 const cometName = (i) => (BODY[i * 16 + 7] ? 'Sungrazer ' : 'Comet ') + nameOf(sysX, sysY, sysZ, 20 + i);
 // the comet whose gas tail the camera is in ('' if none)
 function cometIn() {
@@ -638,7 +684,7 @@ function label() {
   for (let i = 0, o = 0; i < nBody; i++, o += 16) {
     const t = BODY[o + 4], home = !sysX && !sysY && !sysZ;
     if (t === 4) continue;
-    see(BODY[o], BODY[o + 1], BODY[o + 2], t === 6 ? BODY[o + 3] * 30 : BODY[o + 3], t === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9) + ', ' + KIND[sysT]) : t === 3 ? 'Moon' : t === 6 ? cometName(i) : t === 7 ? nameOf(sysX, sysY, sysZ, 20 + i) + ', rogue world' : t === 8 ? ruinName(i)
+    see(BODY[o], BODY[o + 1], BODY[o + 2], t === 6 ? BODY[o + 3] * 30 : BODY[o + 3], t === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9) + ', ' + KIND[sysT]) : t === 3 ? 'Moon' : t === 6 ? cometName(i) : t === 7 ? nameOf(sysX, sysY, sysZ, 20 + i) + ', rogue world' : t === 8 ? ruinName(i) : t === 9 ? wreckName(i) : t === 10 ? wormName(i)
       : home && i === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + i) + ', ' + WORLD[BODY[o + 6]], i === bound && F[CY] < 0.3 * BODY[o + 3], 1, i, 0, 0);
   }
   const ix = round(CAMU[0] / SYS), iy = round(CAMU[1] / SYS), iz = round(CAMU[2] / SYS);
