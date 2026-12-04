@@ -111,6 +111,10 @@ const HOMES = {
 // the light each insect carries
 const BUG = { 'glow moth': [0.9, 1.0, 0.5], 'ash beetle': [1.0, 0.4, 0.1], 'reed skater': [0.5, 0.8, 1.0], 'frost mite': [0.8, 0.9, 1.0], 'lantern wasp': [1.0, 0.75, 0.2], 'crystal mayfly': [0.6, 0.9, 1.0] };
 // who eats whom: 1 hunts (grazers on land no more than half as big again), 2 eats anything; the rest graze
+// its coat (0 plain, 1 stripes, 2 spots, 3 a dark back, 4 scales, 5 pale patches) and what it wears on its head
+// (0 nothing, 1 ears, 2 horns, 3 tusks, 4 a crest, 5 antlers)
+const COAT = { 'grazing ambler': [5, 2], 'burrowing nib': [3, 1], 'long-neck browser': [2, 2], 'six-legged stalker': [1, 1], 'shell crawler': [4, 0], 'woolly tusker': [0, 3],
+  'glider squirrel': [3, 1], 'salt lizard': [4, 4], 'lava skink': [1, 0], 'prism hopper': [2, 1], 'crested strider': [3, 4], 'moss tortoise': [5, 0], 'frost elk': [3, 5], 'ember drake': [4, 2], 'shell grazer': [4, 0], 'ice crab': [0, 0] };
 const DIET = { 'six-legged stalker': 1, 'ember drake': 1, 'crested strider': 1, 'lava skink': 2, 'burrowing nib': 2, 'glider squirrel': 2 };
 // the names of what each people builds: its houses, its great building
 const HOMEN = { 'Sylvans': ['hut', 'watch tower'], 'Kith': ['stone dome', 'smelter tower'], 'Tide Singers': ['shell house', 'pale spire'], 'Lumen Weavers': ['crystal dwelling', 'great crystal tree'] };
@@ -139,7 +143,7 @@ const FLNAME = [], FLCLS = [], BNAME = [], BASEH = new Float32Array(6), POP = ne
 function putBeast(name) {
   const k = BEAST[name], q = nBeast * 16; BNAME[nBeast] = name; BASEH[nBeast] = k[15]; POP[nBeast++] = 1;
   for (let j = 0; j < 7; j++) BEASTS[q + j] = k[j];
-  BEASTS[q + 7] = k[7] + 10 * k[8] + 100 * (DIET[name] || 0);
+  BEASTS[q + 7] = k[7] + 10 * k[8] + 100 * (DIET[name] || 0) + 1000 * COAT[name][0] + 10000 * COAT[name][1];
   for (let j = 0; j < 8; j++) BEASTS[q + 8 + j] = k[9 + j];
   BEASTS[q + 14] = 800 + k[15];
 }
@@ -175,10 +179,11 @@ function share(i) {
     const z = Math.asin(2 * lhash(k, 1, 1 << 30, 990) - 1) * R, x = (lhash(k, 2, 1 << 30, 991) - 0.5) * TAU * R;
     if (landP(x, z, R, sd, BODY[o + 8], BODY[o + 9], v) < 0) { wet++; if (frozenAt(z, R, ice)) froz++; }
   }
-  // a people needs land with enough to eat
+  // a people needs land with enough to eat (the home planet always has one)
   const folk = [];
-  if (L.trees.length + L.bushes.length >= 4 && L.land.length >= 3 && wet < 360) {
-    PEOPLES.forEach((p, j) => { if ([...p[1]].some((c) => cl.has(c)) && folk.length < 2 && lhash(sd, j, 1 << 30, 400) < 0.45) {
+  const home = !sysX && !sysY && !sysZ && i === 1;
+  if (home || (L.trees.length + L.bushes.length >= 3 && L.land.length >= 2 && wet < 360)) {
+    PEOPLES.forEach((p, j) => { if ([...p[1]].some((c) => cl.has(c)) && folk.length < 2 && (lhash(sd, j, 1 << 30, 400) < 0.5 || (home && !folk.length))) {
       const m = (lhash(sd, j, 1 << 30, 401) * 3) | 0;
       folk.push({ name: p[0], what: p[2], mind: m, age: min(5, m * 2 + ((lhash(sd, j, 1 << 30, 402) * 2) | 0)) });
     } });
@@ -189,6 +194,14 @@ function share(i) {
   [L.trees, L.bushes, L.fungi, minerals].forEach((l, cls) => l.forEach((name) => putFlora(name, cls)));
   nBeast = 0; BEASTS.fill(0); L.land.forEach(putBeast);
   for (const b of L.water) if (BEAST[b]) putBeast(b);
+  // where there are people they walk their settlements: the sixth kind (a water animal gives up its place for them),
+  // two legs, a robe in the colour of their roofs; no height of ground is theirs (the shader knows where they go)
+  BNAME.length = nBeast;
+  if (folk.length) {
+    const h = HOMES[folk[0].name][0]; BEASTS.fill(0, min(nBeast, 5) * 16, 96);
+    BEASTS.set([0.42, 0.33, 0.78, 0.17, 0.2, 0.95, 0, 60322, h[4] * 1.6 + 0.08, h[5] * 1.6 + 0.08, h[6] * 1.6 + 0.08, 0, 1e6, 1e6, 803, 1.1], 80);
+    BNAME[5] = folk[0].name; BASEH[5] = 3; POP[5] = 1; nBeast = 6;
+  }
   for (const b of L.insects) { for (let j = 0; j < 3; j++) BEASTS[96 + j] += BUG[b][j] / L.insects.length; BEASTS[99] = min(1, 0.5 * L.insects.length); }
   SHARE.x = sysX; SHARE.y = sysY; SHARE.z = sysZ; SHARE.i = i; SHARE.cl = cl; SHARE.L = L; SHARE.minerals = minerals;
   return SHARE;
@@ -200,12 +213,14 @@ function share(i) {
 function ecology(t) {
   if (!nBeast || !SHARE.L) return;
   let hunters = 0; for (let k = 0; k < nBeast; k++) if (DIET[BNAME[k]] === 1) hunters++;
+  const folkK = SHARE.folk.length ? 5 : -1;
   const food = min(1.2, 0.7 + 0.08 * nFlora), w = t * TAU / 480 + SHARE.i * 1.7;
   for (let k = 0; k < nBeast; k++) {
     const d = DIET[BNAME[k]] || 0, bed = BEASTS[k * 16 + 13] < 0;
     let n = d === 1 ? 1 + 0.4 * sin(w - PI / 2) : hunters && !bed ? (1 + 0.4 * sin(w)) * (d ? 1 : food) : d ? 1 : food;
     n = n < 0.5 ? 0.5 : n > 1.5 ? 1.5 : n;
-    POP[k] = n; BEASTS[k * 16 + 14] = round(n * 100) * 8 + BASEH[k];
+    if (k === folkK || !BNAME[k]) n = 1;
+    POP[k] = n; BEASTS[k * 16 + 14] = round(n * 100) * 8 + (BNAME[k] ? BASEH[k] : 0);
   }
 }
 // what a hunter on the planet hunts
@@ -225,7 +240,7 @@ function discover(name) {
 // Four tabs (Tab moves on, or click them when the mouse is free): the planet at a glance, what lives on it, its
 // peoples, its system. V switches the charts for the numbers behind them, C folds the groups.
 let svTab = 0, svDet = 0, svFold = 0;
-const TABS = [['◉', 'Planet'], ['❦', 'Life'], ['⌂', 'Peoples'], ['✶', 'System']];
+const TABS = [['◉', 'Planet'], ['❦', 'Life'], ['⌂', 'Peoples'], ['✶', 'System'], ['✎', 'Chronicle']];
 const GROUPS = [['trees', '🌳', 'Trees'], ['bushes', '🌿', 'Bushes'], ['fungi', '🍄', 'Fungi'], ['minerals', '💎', 'Minerals'],
   ['land', '🐾', 'Animals'], ['water', '🐟', 'In the water'], ['insects', '🦋', 'Insects']];
 const PCOL = ['#6fcf8f', '#5fb0e0', '#d9a066', '#dfe9f5', '#f0643a', '#b07be0'], SCOL = ['#ffd27a', '#9cc4ff', '#ff7a4a', '#f2f6ff'];
@@ -258,8 +273,8 @@ const chip = (n, facts) => SEEN.has(n) ? `<span class=cp><i style="background:${
   : `<span class="cp un"><i></i>???<small>not yet seen</small></span>`;
 function facts(n, cls) {
   const l = LOOK[n], b = BEAST[n];
-  if (l) return svDet ? `${l[1]} m · ${l[11]}–${l[12]} m up${l[7] ? ' · glows' : ''}${l[14] ? ' · frost-hardy' : ''}` : cls < 3 ? `${l[1]} m` : '';
-  if (b) { const k = BNAME.indexOf(n), p = k >= 0 ? POP[k] : 1; return `${['grazer', 'hunter', 'eats anything'][DIET[n] || 0]} · ${p > 1.15 ? '▲ many' : p < 0.85 ? '▼ few' : 'steady'}${svDet ? ` · ${b[0]} m long · herds of ${b[15]} · ${b[16]} m/s` : ''}`; }
+  if (l) return svDet ? `${l[1]} m · ${l[11]}–${l[12]} m up${l[7] ? ' · glows' : ''}${l[14] ? ' · frost-hardy' : ''} · gives ${yieldOf(n)}` : cls < 3 ? `${l[1]} m` : '';
+  if (b) { const k = BNAME.indexOf(n), p = k >= 0 ? POP[k] : 1; return `${['grazer', 'hunter', 'eats anything'][DIET[n] || 0]} · ${p > 1.15 ? '▲ many' : p < 0.85 ? '▼ few' : 'steady'}${svDet ? ` · ${b[0]} m long · herds of ${b[15]} · ${b[16]} m/s · gives ${yieldOf(n)}` : ''}`; }
   return '';
 }
 function panel(i) {
@@ -290,12 +305,17 @@ function panel(i) {
     if (web.length) h += `<details${svFold ? '' : ' open'}><summary>🦴 Food web</summary><p class=nt>${web.join('<br>')}<br>Hunts come and go every half minute; numbers rise and fall over eight minutes.</p></details>`;
     if (!L.land.length + !L.trees.length + !L.bushes.length === 3) h += '<p class=nt>Barren: nothing grows here.</p>';
   } else if (svTab === 2) {
-    if (!S.folk.length) h += '<p class=nt>No people live here. A people needs land with enough to eat: four kinds of plants and three of animals.</p>';
+    if (!S.folk.length) h += '<p class=nt>No people live here. A people needs land with enough to eat: three kinds of plants and two of animals.</p>';
     for (const f of S.folk) {
       h += `<div class=pp><b>${f.name}</b><small>${f.what}</small><p>${MIND[f.mind]} minds · ${AGE[f.age]}</p><p class=ag>${AGE.map((a, k) => `<i class="${k <= f.age ? 'on' : ''}" title="${a}"></i>`).join('')}</p>`
-        + `<small>builds: ${HOMEN[f.name].join(', ')} · settlements about every 640 m</small></div>`;
+        + `<small>builds: ${HOMEN[f.name].join(', ')} · settlements about every 640 m</small>`;
+      const G = saga(i), C = G.cult[S.folk.indexOf(f)], a = ageAt(C, G.now);
+      h += `<p><small>Call themselves</small> the ${C.self} · <small>speak</small> ${['water', 'fire', 'sun', 'home'].map((w) => `${w} <b>${word(C.L, w, 1, 2)}</b>`).join(', ')}</p>`
+        + `<p><small>Make now</small> ${[0, 1, 2, 3, 4].map((j) => craft(rng(C.seed + j * 13), G.M, a, TRADE[(j * 3) % TRADE.length][0])).filter((s, j, l) => l.indexOf(s) === j).join(', ')}</p>`
+        + `<p><small>Remembered works</small> ${G.ev.filter((e) => e.t === 'craft' && e.k === C.k).map((e) => `${e.nm} (${e.item})`).join('; ')}</p></div>`;
     }
-  } else {
+  } else if (svTab === 4) h += chronicle(i);
+  else {
     const home = !sysX && !sysY && !sysZ;
     const gk = nGL ? GKIND[GL[4]] : '';
     h += `<p class=nt>${home ? 'The home system' : nameOf(sysX, sysY, sysZ, 9)}, ${KIND[sysT]}, in ${regionOf(sysX, sysY, sysZ)}${nGL && glIn > 0.01 ? ` of ${galName(GL[13], GL[14], GL[15])}, ${gk === 'elliptical' ? 'an' : 'a'} ${gk} galaxy` : ''}. O draws its orbits over the view; N opens the far map.</p><table>`;
@@ -307,5 +327,5 @@ function panel(i) {
     }
     h += '</table>';
   }
-  return h + `</section><p class=ft>Tab next · V ${svDet ? 'charts' : 'numbers'} · C ${svFold ? 'unfold' : 'fold'} · I close</p>`;
+  return h + `</section><p class=ft>Tab next · ${svTab === 4 ? '← → whose telling' : `V ${svDet ? 'charts' : 'numbers'} · C ${svFold ? 'unfold' : 'fold'}`} · I close</p>`;
 }

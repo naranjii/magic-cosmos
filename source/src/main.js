@@ -140,7 +140,8 @@ const pAur = scenePipe(mSpr, 'vsAur', 'fsAur', [], { strip: true, blend: ADD });
 const pWeed = scenePipe(mod(W_WEED()), 'vs', 'fs', [], { strip: true });
 // ground cover and animals. Each is drawn from one small mesh of tubes (6 sides, height 0 to 1) and balls (80 faces)
 // that the vertex shader pulls into shape; the 4th byte beside the normal says which part a vertex belongs to.
-// Plants: a trunk and four balls. Animals: three balls (body, head, shell or wool), then neck, tail and six legs.
+// Plants: a trunk and four balls. Animals: three balls (body, head, shell or wool), then neck, tail and six legs, and
+// four more tubes for what it wears on its head (ears, horns, tusks, a crest or antlers).
 const mkKit = (parts, div) => {
   const P = [], I = [];
   const t = (1 + sqrt(5)) / 2, nrm = (v) => { const l = hypot(v[0], v[1], v[2]); return [v[0] / l, v[1] / l, v[2] / l]; };
@@ -163,7 +164,7 @@ const mkKit = (parts, div) => {
   }
   return { v: new Uint8Array(ab), i: new Uint32Array(I) };
 };
-const KIT = mkKit([0, 1, 1, 1, 1], 8), KIT2 = mkKit([1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0], 16);
+const KIT = mkKit([0, 1, 1, 1, 1], 8), KIT2 = mkKit([1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 16);
 const vbKit2 = buf(KIT2.v, BU.VERTEX), ibKit2 = buf(KIT2.i, BU.INDEX), NKIT2 = KIT2.i.length;
 const vbKit = buf(KIT.v, BU.VERTEX), ibKit = buf(KIT.i, BU.INDEX), NKIT = KIT.i.length;
 // what grows in each cell of the two fields (see W_BAKE): height of the ground, kind (-1: nothing), size, turn
@@ -641,7 +642,9 @@ function render() {
   if (alive && cy < 300 && m[867] > 0) { r.setPipeline(pBugs); r.draw(4, 2304); }
   if (cy < 20000) { r.setPipeline(pSnow); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow); }
   // weather and the ground's own fire and steam
-  if (!sea && m[90] > 0.02) { r.setPipeline(pRain); r.setVertexBuffer(0, ibSnowB); r.draw(4, (nSnow * m[90]) | 0); }
+  // (over a scorched world, embers rise instead)
+  const rn = m[91] === 3 ? 0.35 * sstep(400, 80, cy) : m[90];
+  if (!sea && rn > 0.02) { r.setPipeline(pRain); r.setVertexBuffer(0, ibSnowB); r.draw(4, (nSnow * rn) | 0); }
   if (!sea && nGY) { r.setPipeline(pPlume); r.draw(4, nGY * 160); }
   r.end();
   // light shafts
@@ -733,7 +736,7 @@ function frame(now) {
     // you go, and you slow down again as you arrive. Between stars that is a few thousand km a second.
     let sa = 1 + F[CY] / 70; sa = sa < 1 ? 1 : sa > 6 ? 6 : sa;
     if (F[CY] > 1400) { sa = 6 * pow(nb / 1400, 1.3); if (sa < 3) sa = 3; }
-    const sp = (ks || tN > 1 ? 26 : 7) * sa * (mB ? 4 : 1), k = 1 - exp(-dt * 4.5), mf = tId >= 0 ? 0.7 : kf - kb, mr = kr - kl, mu = ku - kd, cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
+    const sp = (ks || tN > 1 ? 26 : 7) * sa * (mB ? 4 : 1) * (THR || 1), k = 1 - exp(-dt * 4.5), mf = tId >= 0 ? 0.7 : kf - kb, mr = kr - kl, mu = ku - kd, cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
     let vx = F[VX] + ((sy * cp * mf + cw * mr) * sp - F[VX]) * k, vy = F[VY] + ((sin(pitch) * mf + mu) * sp - F[VY]) * k, vz = F[VZ] + ((-cw * cp * mf + sy * mr) * sp - F[VZ]) * k;
     // fast travel steers instead of the keys (nav.js)
     if (pilot(dt)) { vx = F[VX]; vy = F[VY]; vz = F[VZ]; yaw = F[YAW]; pitch = F[PIT]; }

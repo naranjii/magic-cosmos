@@ -274,7 +274,7 @@ function fillSystem(ix, iy, iz) {
     addBody(0, -8000, 0, 8000, 2, 0, 0, 0, 1, 0.40, -1, 0, 0, 0, 0, 0.1, 0.3);          // home
     addBody(16000, 26000, -14000, 2600, 2, 7, 1, 1, 0.5, 0.58, -1, 0, 0, 0, 0, 0.16, 0.2); // the water world, close by
     addBody(0, 0, 0, 320, 3, 1, 0, 0, 0, 0, 2, 9500, 0, 0.02, 0.25);                    // its two moons
-    addBody(0, 0, 0, 170, 3, 2, 0, 0, 0, 0, 2, 7600, 2, -0.035, 0.1);
+    addBody(0, 0, 0, 170, 3, 2, 1, 0, 0, 0, 2, 7600, 2, -0.035, 0.1);
     addBody(0, 0, 0, 5000, 2, 21, 4, 0, 0.8, 0.46, 0, 3.4e5, 1.0, 0.0006, 0.05, 0, 1);         // a scorched world near the sun: lava seas
     addBody(0, 0, 0, 14000, 2, 33, 2, 0, 1.2, 0.22, 0, 1.6e6, 4.0, 0.0002, 0.08, 0.22, 0.15);  // a desert world, frozen at the poles
     addBody(0, 0, 0, 22000, 2, 45, 3, 1, 1.0, 0.42, 0, 2.8e6, 2.2, 0.0001, -0.06, 1, 0.1);     // a ringed ice world, frozen all over
@@ -305,7 +305,9 @@ function fillSystem(ix, iy, iz) {
     const k = addBody(0, 0, 0, R, 2, 100 + p * 13 + (h(40 + p) * 9 | 0), pal, ring,
       (0.5 + h(70 + p)) * min(1.1, 0.2 + R / 9000), sea, par, orr, h(90 + p) * TAU, (h(95 + p) < 0.5 ? -40 : 40) / sqrt(orr) / sqrt(orr) * 6, (h(100 + p) - 0.5) * 0.3,
       ice, pal === 4 ? 1 : vu < 0.45 ? 0.15 + 0.7 * h(141 + p) : 0);
-    if (h(110 + p) < 0.5) addBody(0, 0, 0, R * (0.06 + 0.08 * h(120 + p)), 3, p + 3, 0, !ring && h(135 + p) < 0.22 ? 1 : 0, 0, 0, k, R * (ring ? 5 : 3.2), h(130 + p) * TAU, 0.03, 0.2);
+    // (its moon: volcanic round a scorched world, ice round an ice world, else any of the four kinds)
+    const mk = h(136 + p);
+    if (h(110 + p) < 0.5) addBody(0, 0, 0, R * (0.06 + 0.08 * h(120 + p)), 3, p + 3 + (h(137 + p) * 60 | 0), pal === 4 ? 2 : pal === 3 ? 1 : mk < 0.45 ? 0 : mk < 0.65 ? 1 : mk < 0.8 ? 2 : 3, !ring && h(135 + p) < 0.22 ? 1 : 0, 0, 0, k, R * (ring ? 5 : 3.2), h(130 + p) * TAU, 0.03, 0.2);
   }
   addWorm(ix, iy, iz);
   // a derelict ship (kind 9), in about one system in eight: adrift in orbit round one of the planets, slowly tumbling
@@ -522,7 +524,7 @@ function spaceUniforms(m) {
     m[72] = MR[0] * lx + MR[3] * ly + MR[6] * lz; m[73] = MR[1] * lx + MR[4] * ly + MR[7] * lz; m[74] = MR[2] * lx + MR[5] * ly + MR[8] * lz;
     m[76] = BODY[o + 3]; m[77] = BODY[o + 5]; m[78] = BODY[o + 8]; m[79] = pal;
     m[80] = lx; m[81] = ly; m[82] = lz; m[83] = BODY[o + 9];
-    m[88] = BODY[o + 15]; m[89] = VOLC[bound]; m[90] = rainAt(); m[91] = frozenAt(F[CZ], BODY[o + 3], BODY[o + 15]) ? 1 : pal === 2 ? 2 : 0;
+    m[88] = BODY[o + 15]; m[89] = VOLC[bound]; m[90] = rainAt(); m[91] = frozenAt(F[CZ], BODY[o + 3], BODY[o + 15]) ? 1 : pal === 2 ? 2 : pal === 4 ? 3 : 0;
   }
   for (let i = 0; i < 32; i++) m[480 + i] = GY[i];
   m[84] = WTINT[pal * 4]; m[85] = WTINT[pal * 4 + 1]; m[86] = WTINT[pal * 4 + 2]; m[87] = WTINT[pal * 4 + 3];
@@ -633,6 +635,7 @@ function scanGround() {
 // ---------------------------------------------------------------- the label: what is ahead, and how far
 const SYL = ['ka', 'lo', 'mi', 'ra', 've', 'tu', 'sha', 'no', 'el', 'ar', 'is', 'on', 'ya', 'ze', 'ur', 'ae'];
 const nameOf = (a, b, c, k) => { let s = ''; for (let i = 0, n = 2 + (hash3(a, b, c, k) * 2 | 0); i < n; i++) s += SYL[hash3(a, b, c, k + 7 + i) * 16 | 0]; return s[0].toUpperCase() + s.slice(1); };
+const MOONK = ['cratered moon', 'ice moon', 'volcanic moon', 'rust moon'], moonName = (i) => nameOf(sysX, sysY, sysZ, 40 + i) + ', ' + MOONK[BODY[i * 16 + 6]];
 const KIND = ['sun', 'twin suns', 'red giant', 'white dwarf', 'pulsar'], WORLD = ['world', 'water world', 'desert world', 'ice world', 'scorched world', 'violet world'];
 const howFar = (d) => d < 1e3 ? (d | 0) + ' m' : d < 1e6 ? (d / 1e3).toFixed(1) + ' km' : d < 1e7 ? (d / 1e6).toFixed(1) + ' thousand km'
   : d < 1e10 ? (d / 1e7).toFixed(1) + ' light-years' : d < 1e13 ? ((d / 1e7) | 0).toLocaleString('en') + ' light-years' : d < 1e16 ? (d / 1e13).toFixed(2) + ' million light-years' : (d / 1e16).toFixed(2) + ' billion light-years';
@@ -684,7 +687,7 @@ function label() {
   for (let i = 0, o = 0; i < nBody; i++, o += 16) {
     const t = BODY[o + 4], home = !sysX && !sysY && !sysZ;
     if (t === 4) continue;
-    see(BODY[o], BODY[o + 1], BODY[o + 2], t === 6 ? BODY[o + 3] * 30 : BODY[o + 3], t === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9) + ', ' + KIND[sysT]) : t === 3 ? 'Moon' : t === 6 ? cometName(i) : t === 7 ? nameOf(sysX, sysY, sysZ, 20 + i) + ', rogue world' : t === 8 ? ruinName(i) : t === 9 ? wreckName(i) : t === 10 ? wormName(i)
+    see(BODY[o], BODY[o + 1], BODY[o + 2], t === 6 ? BODY[o + 3] * 30 : BODY[o + 3], t === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9) + ', ' + KIND[sysT]) : t === 3 ? moonName(i) : t === 6 ? cometName(i) : t === 7 ? nameOf(sysX, sysY, sysZ, 20 + i) + ', rogue world' : t === 8 ? ruinName(i) : t === 9 ? wreckName(i) : t === 10 ? wormName(i)
       : home && i === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + i) + ', ' + WORLD[BODY[o + 6]], i === bound && F[CY] < 0.3 * BODY[o + 3], 1, i, 0, 0);
   }
   const ix = round(CAMU[0] / SYS), iy = round(CAMU[1] / SYS), iz = round(CAMU[2] / SYS);

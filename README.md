@@ -7,7 +7,7 @@
 **Then pick a star and go there.** Every bright steady point in the sky is a sun with planets of its own, and you can land on them and dive into their seas.
 
 One continuous world in your browser: a kelp forest under water, floating islands in a pink and blue sky, a band of glowing mist, and above it an asteroid belt turning around a crystal monolith under a ringed giant.
-All of it is made by code: no images, no 3D models, no sound files. The whole world fits in **one 232 KB HTML file**.
+All of it is made by code: no images, no 3D models, no sound files. The whole world fits in **one 289 KB HTML file**.
 
 Magic Cosmos is built on [Abyssal Garden](https://github.com/Noniv/abyssal-garden) by Maksymilian Dendura, which supplies the renderer and the whole underwater world. This project adds everything above the surface.
 
@@ -49,11 +49,17 @@ The sound follows you up: the deep rumble and the bubbles stay in the water, the
 | Orbits | `O` draws the orbits of the system over the view, where they really are, with each body named and how far it is |
 | Far map | `N` draws back from the view through five levels: the system, the stars around, the galaxy, the galaxies around and the cosmic web, a ball some 240 million light-years across (mouse turns, wheel or `W` `S` zoom, a scale bar in light-years). Click or `Enter` travels to what is picked: a star, a nebula, a place in the galaxy, another galaxy, or a thread of the web. `N` closes it the same way it opened |
 | Logbook | `L` lists every place you have travelled to, newest first, with how far from home it is; it is kept in the browser. `↑` `↓` pick one and `Enter` or `T` travels back there, by way of its star if it lies in another system |
+| Mark a place | `K` writes where you are into the logbook; discoveries are written there too, and `←` `→` in the logbook show all of it, the places, the marks or the discoveries |
+| Scan | `F` names what the middle of the view rests on at once (from 350 m, or 900 m with the close-up) and shows its card |
+| Stop / land | `X` full stop; `G` goes down to the ground below |
+| Hold the close-up | `C` (when the survey is closed) |
+| Speed | The **mouse wheel** flies slower or faster (an eighth to eight times) |
+| Clean view | `P` hides everything written over the view |
 | Jump to a viewpoint | `1` to `6` in the ocean, `7` `8` `9` `0` above it (first island, among the islands, the belt, the water world) |
 | Menu | `Esc` releases the mouse and opens the menu; **Resume** takes you back |
 | Sound on / off | `M` (sound starts when you dive in) |
 | Performance stats | `H` |
-| Survey of the planet you are on | `I`: a panel in four tabs (`Tab` moves on): the planet at a glance with a chart of where each kind lives; its life by group, with who hunts whom and whether there are many or few; its peoples and their ages; its star system. `V` shows the numbers behind the charts, `C` folds the groups |
+| Survey of the planet you are on | `I`: a panel in five tabs (the fifth is the chronicle, below); the first four (`Tab` moves on): the planet at a glance with a chart of where each kind lives; its life by group, with who hunts whom and whether there are many or few; its peoples and their ages; its star system. `V` shows the numbers behind the charts, `C` folds the groups |
 | Detail level | **Low**, **Medium** or **High** in the menu (reloads the page) |
 
 You move faster the higher you are: 7 m/s in the water (26 with `Shift`), six times that above the islands. From 1.4 km up your speed is set by how far the nearest surface is, so the emptier it gets the faster you go, up to 8000 km a second between stars, and you slow down again as you arrive. A neighbouring star is about half a minute away with `Shift` held, and about as long again to slow down into its system.
@@ -66,8 +72,23 @@ Under water the seabed, cliffs and arches are solid. Above it the land, ice, lav
 
 **On a touchscreen:** hold one finger down to move forward and slide it to steer. Put a second finger down to go faster. (Touch support is experimental, as in the original.)
 
+## Peoples, beings and the three chronicles
+
+Where a planet has enough to eat a people arises on it (the home planet always has one), and everything about it is worked out from the planet's seed, never stored:
+
+- **A language of its own**: its sounds, the shape of its words, and a word for everything that lives and lies on its planet. Some words are old; others were forged by one being from two plainer words ("swift-tooth") and spread. A town has a few words nobody else uses, known to those their forger shared them with.
+- **Resources**: every animal, plant, mineral and insect yields something (hide, bone, antler, wool, wood, fruit, ore, lamp oil), and what a people can make depends on its age and on what its planet gives: a bone and obsidian sword, an iron scimitar, a goblet of shell, a coffin of spiral pine, a musket. A few works are remembered by name.
+- **Beings**: each town is lived through year by year from its founding. People are born to parents, take up a trade (often a parent's), wed, have children, make things, go on journeys, fight in the planet's wars, live through its eruptions and droughts, and die. So everyone has a family, a temper, tastes, a fear, a friend, sometimes someone they cannot forgive, and a mood that follows from the last few years. They walk their settlements; look at one, or at a house, and the card says who it is, what they are doing and how they feel.
+- **Three chronicles**, in the survey's fifth tab (`←` `→` change whose telling, `↑` `↓` the being):
+  - **The world** tells what happened, with the true numbers.
+  - **Each people** tells the same years in its own words and its own count of years: disasters have names, an early mind sees a will behind them, a high mind counts the dead and doubts the songs; in war each side is in the right, and the dead are counted differently.
+  - **One being** tells its life as it lived it: what it was doing when the mountain woke, whom it lost, what it made and what it named.
+
 ## What is new, and how it works
 
+- **Stars, moons and lava.** A star's skin is a field of convection cells that well up and drift, with spots, faculae, prominences and flares. Moons come in four kinds (cratered, ice, volcanic, rust). Lava seas are dark plates drifting on glowing seams under rising embers.
+- **Animals have bodies of their own**: one mesh of three balls and twelve tubes is still all there is, but the vertex shader now gives it a chest, a muzzle, knees, paws, a waving tail, ears, horns, tusks, crests or antlers, and the pixel shader a coat (stripes, spots, scales, patches), a pale belly, eyes and a nose. People are the same mesh stood upright in a robe.
+- **Travel** blurs more the further the trip, with a gentle shake that grows the same way (a switch in the menu turns it off).
 - **One opaque sea surface separates two kinds of light.** Below it everything is shaded as before. Above it the same shaders switch to a thin haze that fades out with height, a brighter sun and sky light instead of caustics and water absorption.
 - **The sky** is a nebula baked once into a cube map when the page loads, with stars, the giant, its ring, the moons and the sun drawn on top by ray tracing simple spheres every frame.
 - **Islands** are sculpted like the stone whale tail: a density field turned into a mesh at load time. Four shapes are reused about sixty times at different sizes.
@@ -124,7 +145,7 @@ npm run build
 
 This writes a new `index.html` next to this README. `npm run build:readable` writes an unminified version instead.
 
-`npm run build:dev` writes a separate `dev.html` with two extra tools: `F` flies the camera along a 90-second path from the kelp up to space, and `B` runs that flight as a benchmark and reports frame and GPU times.
+`npm run build:dev` writes a separate `dev.html` with two extra tools: `Y` flies the camera along a 90-second path from the kelp up to space, and `B` runs that flight as a benchmark and reports frame and GPU times.
 
 | File | What's inside |
 |---|---|

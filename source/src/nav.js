@@ -7,13 +7,16 @@
 //   N             the far map: from the system out to the cosmic web; pick a star there and travel to it
 //   L             the logbook: every place travelled to, marked or where something was discovered, to go back to
 //   K             marks the place the camera is at in the logbook
+//   F             scans what the middle of the view rests on (a kind not yet known is known at once, if near enough)
+//   X             full stop          G   down to the ground below          C   close-up held on or let go
+//   P             hides everything written over the view          wheel   flies slower or faster
 // Runs after main.js (its top level runs once main.js has set everything up and before the first frame).
-var mB = 0, mZ = 0;
+var mB = 0, mZ = 0, THR = 1, zLock = 0;
 const AP = new Float64Array(4), APS = new Float64Array(6), APS2 = new Float64Array(16), PJ = new Float64Array(3), PH = new Float64Array(4);
-let apS = 0, apB = -1, apSys = '', apName = '', apD = 0, apBlur = 0, ovOn = false, ovA = 0, ovW = 1, ovH = 1, drew = false;
+let apS = 0, apB = -1, apSys = '', apName = '', apD = 0, apD0 = 0, apBlur = 0, shk = false, ovOn = false, ovA = 0, ovW = 1, ovH = 1, drew = false;
 const sst = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const sysKey = () => sysX + ',' + sysY + ',' + sysZ;
-const bodyName = (k) => { const o = k * 16, ty = BODY[o + 4], home = !sysX && !sysY && !sysZ; return ty === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9)) : ty === 3 ? 'moon' : ty === 6 ? cometName(k) : ty === 7 ? nameOf(sysX, sysY, sysZ, 20 + k) + ', rogue world' : ty === 8 ? ruinName(k) : ty === 9 ? wreckName(k) : ty === 10 ? wormName(k) : home && k === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + k); };
+const bodyName = (k) => { const o = k * 16, ty = BODY[o + 4], home = !sysX && !sysY && !sysZ; return ty === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9)) : ty === 3 ? moonName(k) : ty === 6 ? cometName(k) : ty === 7 ? nameOf(sysX, sysY, sysZ, 20 + k) + ', rogue world' : ty === 8 ? ruinName(k) : ty === 9 ? wreckName(k) : ty === 10 ? wormName(k) : home && k === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + k); };
 
 // ---------------------------------------------------------------- input
 canvas.addEventListener('mousedown', (e) => {
@@ -21,10 +24,16 @@ canvas.addEventListener('mousedown', (e) => {
   if (mapOn) { if (e.button === 0) mapGo(); return; }
   if (e.button === 0) mB = 1; else if (e.button === 2) mZ = 1;
 });
-addEventListener('mouseup', (e) => { if (e.button === 0) mB = 0; else if (e.button === 2) mZ = 0; });
+addEventListener('mouseup', (e) => { if (e.button === 0) mB = 0; else if (e.button === 2) mZ = zLock; });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-addEventListener('wheel', (e) => { if (mapOn) mapZ = clamp(mapZ * Math.exp(e.deltaY * 0.0015), 0.02, 6e7); }, { passive: true });
-$('v').addEventListener('click', (e) => { const t = e.target.closest('[data-t]'); if (t) svTab = +t.dataset.t; });
+addEventListener('wheel', (e) => {
+  if (mapOn) mapZ = clamp(mapZ * Math.exp(e.deltaY * 0.0015), 0.02, 6e7);
+  else if (!menu) { THR = clamp(THR * Math.exp(-e.deltaY * 0.0012), 0.125, 8); toast('Speed × ' + (THR < 1 ? THR.toFixed(2) : THR.toFixed(1))); }
+}, { passive: true });
+$('v').addEventListener('click', (e) => {
+  const t = e.target.closest('[data-t]'), v = e.target.closest('[data-v]'), b = e.target.closest('[data-b]');
+  if (t) svTab = +t.dataset.t; if (v) svV = +v.dataset.v; if (b) { svB = +b.dataset.b; svV++; }
+});
 let mapIn = 0, mapOut = 0, mapL = 0, mapR = 0;
 // keys for this file; true when the key is taken
 function navKey(e, v) {
@@ -45,9 +54,20 @@ function navKey(e, v) {
   if (lbOn && (c === 'ArrowLeft' || c === 'ArrowRight')) { lbF = (lbF + (c === 'ArrowLeft' ? 3 : 1)) % 4; lbSel = 0; logShow(); return true; }
   if (lbOn && (c === 'Enter' || c === 'KeyT')) { const l = logList(); if (l.length) logGo(l[lbSel]); lbOn = false; logShow(); return true; }
   if (c === 'KeyT') { travel(); return true; }
+  if (c === 'KeyF') { scanAt(); return true; }
+  if (c === 'KeyX') { AP[0] = 0; F[VX] = F[VY] = F[VZ] = 0; toast('Full stop'); return true; }
+  if (c === 'KeyG') {
+    if (bound < 0) toast('No ground below: come nearer to a planet');
+    else if (F[CY] < 60) toast('Already down');
+    else { AP[0] = 3; AP[1] = F[CX]; AP[2] = F[CZ]; apName = 'the ground below'; apB = bound; apS = 0; apD0 = 0; }
+    return true;
+  }
+  if (c === 'KeyP') { body.classList.toggle('ph'); return true; }
+  if (c === 'KeyC' && !surv) { zLock ^= 1; mZ = zLock; return true; }
   if (c === 'KeyO') { ovOn = !ovOn; return true; }
   if (c === 'KeyN') { openMap(); return true; }
-  if (surv && c === 'Tab') { e.preventDefault(); svTab = (svTab + (e.shiftKey ? 3 : 1)) % 4; return true; }
+  if (surv && c === 'Tab') { e.preventDefault(); svTab = (svTab + (e.shiftKey ? 4 : 1)) % 5; return true; }
+  if (surv && svTab === 4 && !lbOn && /^Arrow/.test(c)) { if (c === 'ArrowLeft') svV--; else if (c === 'ArrowRight') svV++; else svB += c === 'ArrowUp' ? -1 : 1; return true; }
   if (surv && c === 'KeyV') { svDet ^= 1; return true; }
   if (surv && c === 'KeyC') { svFold ^= 1; return true; }
   return false;
@@ -60,7 +80,13 @@ function travel() {
   if (PH[0] && PH[3] > 40 && bound >= 0) { AP[0] = 3; AP[1] = PH[1]; AP[2] = PH[2]; apName = phName; apB = bound; }
   else if (TGT[0]) { AP.set(TGT); apName = tgtName; apSys = sysKey(); }
   else return;
-  apS = 0;
+  apS = 0; apD0 = 0;
+}
+// the shake of fast travel can be switched off in the menu (kept in the browser)
+let shakeOn = (() => { try { return localStorage.cosmosShake !== '0'; } catch { return true; } })();
+{
+  const b = $('sk').querySelectorAll('button'), set = (v) => { shakeOn = v; keep('cosmosShake', v ? 1 : 0); b[0].className = v ? 'on' : ''; b[1].className = v ? '' : 'on'; };
+  b[0].onclick = () => set(true); b[1].onclick = () => set(false); set(shakeOn);
 }
 // Once a frame while travelling: steers the camera (velocity in its own frame, and which way it looks). The speed
 // eases up from rest, is held to a few times the distance of the nearest surface (so it climbs out of the air
@@ -99,7 +125,7 @@ function pilot(dt) {
     d = hypot(vx, vy, vz) - stop;
     lx = MR[0] * vx + MR[3] * vy + MR[6] * vz; ly = MR[1] * vx + MR[4] * vy + MR[7] * vz; lz = MR[2] * vx + MR[5] * vy + MR[8] * vz;
   }
-  apD = d;
+  apD = d; if (!apD0 || d > apD0) apD0 = max(d, 1);
   const l = hypot(lx, ly, lz) || 1; lx /= l; ly /= l; lz /= l;
   if (d < arr) { const nx = logArrive(k); AP[0] = 0; const s = k === 3 || k === 1 ? apS * 0.05 : 0; F[VX] = lx * s; F[VY] = ly * s; F[VZ] = lz * s; if (nx) logGo(nx); return false; }
   // (out in free space, on the way to a star or a galaxy, nothing holds it back but the distance left)
@@ -149,7 +175,7 @@ function logArrive(k) {
   return null;
 }
 function logGo(e) {
-  AP.set(e.k); apName = e.n; apSys = e.s; apB = e.b; apS = 0;
+  AP.set(e.k); apName = e.n; apSys = e.s; apB = e.b; apS = 0; apD0 = 0;
   if ((e.k[0] === 1 || e.k[0] === 3) && sysKey() !== e.s) { const c = e.s.split(',').map(Number); AP[0] = 2; AP[1] = c[0]; AP[2] = c[1]; AP[3] = c[2]; lbNext = e; }
   else if (e.k[0] === 3 && bound !== e.b) { AP[0] = 1; AP[1] = e.b; lbNext = null; }
 }
@@ -169,7 +195,9 @@ function logShow() {
 // ball round each animal.
 const rbF = device.createBuffer({ size: 262144, usage: BU.MAP_READ | BU.COPY_DST }), rbB = device.createBuffer({ size: 131072, usage: BU.MAP_READ | BU.COPY_DST });
 const PF = new Float32Array(65536), PB = new Float32Array(32768), PK = new Float64Array(5);
-let pkBusy = false, pkT = 0, phName = '';
+let pkBusy = false, pkT = 0, phName = '', pkN = '', pkC = -1, pkD = 0, pkDo = 0, pkX = 0, pkZ = 0;
+// how far off a thing on the ground can be told for what it is: further with the close-up
+const scanR = () => mZ ? 900 : 350;
 function grab(dt) {
   if ((pkT += dt) < 0.5 || pkBusy || bound < 0 || F[CY] > 1500 || F[CY] < 0.3 || !(UB[95] > 0)) return;
   pkT = 0; pkBusy = true;
@@ -183,9 +211,9 @@ function grab(dt) {
     PK[0] = x; PK[1] = z; PK[2] = b; PK[3] = fl ? 1 : 0; PK[4] = be ? 1 : 0; pkBusy = false;
   }, () => { pkBusy = false; });
 }
-const CLSI = ['🌳', '🌿', '🍄', '💎', '🏠', '🏠', '🐾'], CLSN = ['tree', 'bush', 'fungus', 'mineral', 'building', 'building', 'animal'], DOING = ['', ' · grazing', ' · hunting', ' · fleeing', ' · eating'];
+const CLSI = ['🌳', '🌿', '🍄', '💎', '🏠', '🏠', '🐾', '☺'], CLSN = ['tree', 'bush', 'fungus', 'mineral', 'building', 'building', 'animal', 'being'], DOING = ['', ' · grazing', ' · hunting', ' · fleeing', ' · eating'];
 function pickAt() {
-  PH[0] = 0;
+  PH[0] = 0; pkC = -1;
   if (bound < 0 || F[CY] > 1500 || F[CY] < 0.3) return '';
   const R = RB(), ox = F[CX], oy = F[CY], oz = F[CZ], dx = F[FX], dy = F[FY], dz = F[FZ], hl = hypot(dx, dz) || 1e-6, iR = 0.5 / R;
   // (the ground bends away from the camera: lift the ray as much)
@@ -210,7 +238,7 @@ function pickAt() {
       const ex = ox + dx * tc - px, ez = oz + dz * tc - pz, d2 = ex * ex + ez * ez; if (d2 > rad * rad) continue;
       const w = sqrt(rad * rad - d2) / hl, y1 = ry(tc - w), y2 = ry(tc + w), base = PF[q] - 0.3;
       if (max(y1, y2) < base || min(y1, y2) > base + FLORA[f + 1] * sc + 0.3) continue;
-      const te = max(tc - w, 0); if (te < best) { best = te; bn = FLNAME[s]; bc = FLCLS[s] > 3 ? 4 : FLCLS[s]; }
+      const te = max(tc - w, 0); if (te < best) { best = te; bn = FLNAME[s]; bc = FLCLS[s] > 3 ? 4 : FLCLS[s]; pkX = cx; pkZ = cz; }
     }
   }
   if (PK[4] && PK[2] === bound) {
@@ -219,16 +247,77 @@ function pickAt() {
       const s = kind | 0, f = s * 16, sc = PB[q + 2], r = max(BEASTS[f] * sc * 0.6, 0.5);
       const ex = PB[q + 4] - ox, ez = PB[q + 5] - oz, hd = ex * ex + ez * ez, ey = PB[q] + (BEASTS[f + 2] + BEASTS[f + 1]) * sc - hd * iR - oy;
       const tc = ex * dx + ey * dy + ez * dz, d2 = hd + ey * ey - tc * tc;
-      if (tc > 0 && tc < best && d2 < r * r) { best = tc - sqrt(r * r - d2); bn = BNAME[s]; bc = 6; doing = PB[q + 3] | 0; }
+      if (tc > 0 && tc < best && d2 < r * r) { best = tc - sqrt(r * r - d2); bn = BNAME[s]; bc = 6; doing = PB[q + 3] | 0; if (s === 5 && SHARE.folk.length) { bc = 7; pkX = (floor(PK[0] / 40) - 16 + (i >> 1)) * 4 + (i & 1) + 2 * (j & 1); pkZ = floor(PK[1] / 40) - 16 + (j >> 1); } }
     }
   }
   if (best >= 1e9) return '';
   PH[0] = 1; PH[1] = ox + dx * best; PH[2] = oz + dz * best; PH[3] = best;
   if (bc < 0) { phName = water ? 'the water' : 'this place'; return (water ? '🌊 water' : '⛰ ground · ' + (max(landH(PH[1], PH[2]), 0) | 0) + ' m above the sea') + ' · ' + howFar(best); }
-  phName = bn; lookN = best < 150 ? bn : '';
-  return CLSI[bc] + ' ' + (SEEN.has(bn) ? bn + (bc === 6 ? DOING[doing] : '') : 'unknown ' + CLSN[bc] + (best < 150 ? ' · hold the view on it' : ' · come closer')) + ' · ' + howFar(best);
+  phName = bn; lookN = best < scanR() ? bn : ''; pkN = bn; pkC = bc; pkD = best; pkDo = doing;
+  if (bc === 7) { lookN = ''; return houseBeing() ? `☺ ${HB.p.n} of ${HB.T.name}, ${SAGA.now - HB.p.b < 14 ? 'a child' : HB.p.tr} · ${howFar(best)}` : `☺ one of the ${bn} · ${howFar(best)}`; }
+  return CLSI[bc] + ' ' + (SEEN.has(bn) ? bn + (bc === 6 ? DOING[doing] : '') : 'unknown ' + CLSN[bc] + (best < scanR() ? ' · hold the view on it, or F' : mZ ? ' · come closer' : ' · come closer, or look closer (right button)')) + ' · ' + howFar(best);
 }
-// a kind is discovered by looking at one from within 150 m for a second; water life by swimming in its water
+// F: what the view rests on is scanned at once
+function scanAt() {
+  if (pkC === 7) toast(houseBeing() ? `${HB.p.n}: ${mood(HB.T, HB.p)}` : 'A being');
+  else if (pkC >= 0 && pkN) {
+    if (pkD > scanR()) toast('Too far to scan: come closer, or look closer (right button)');
+    else if (discover(pkN)) { toast(`✦ New discovery: ${pkN} · ${SEEN.size} of ${ALLN} known`); logMark('d', pkN[0].toUpperCase() + pkN.slice(1)); }
+    else toast('Scanned: ' + pkN);
+  } else if (TGT[0]) toast('Scanned: ' + tgtName);
+  else toast('Nothing in the middle of the view to scan');
+  cardT = 12;
+}
+// The card over the name at the foot of the view: what the middle of the view rests on and its measures. It shows
+// for a while after a scan (F), and whenever the view is held on something.
+let cardT = 0, cardS = '', cardN = 0;
+const STK = ['5 800 K, yellow', '22 000 K, blue', '3 400 K, red', '12 000 K, white'];
+function card() {
+  if ((cardN = (cardN + 1) % 10)) return; // (six times a second is enough)
+  const rows = []; let title = '', sub = '';
+  const row = (k, v) => rows.push(`<dt>${k}</dt><dd>${v}</dd>`);
+  if (pkC >= 0 && PH[0] && !AP[0]) {
+    const n = pkN, known = SEEN.has(n), l = LOOK[n], b = BEAST[n];
+    title = known ? n : 'Unknown ' + CLSN[pkC]; sub = CLSN[pkC] + ' · ' + howFar(pkD);
+    if (pkC === 7) { title = 'One of the ' + n; if (houseBeing()) { const p = HB.p, a = SAGA.now - p.b; title = p.n; sub = `of clan ${p.clan} · ${HB.T.name} · ${howFar(pkD)}`; row('Is', `${a < 14 ? 'a child' : an(p.tr)}, ${a} years`); row('Now', doing(HB.T, p)); row('Feels', mood(HB.T, p)); if (p.sp >= 0) row('Wed to', HB.T.P[p.sp].n); row('Life', 'I, then the Chronicle tab'); } }
+    else if (!known) row('Scan', pkD < scanR() ? 'press F' : 'out of range');
+    else if (b) {
+      const k = BNAME.indexOf(n), p = k >= 0 ? POP[k] : 1;
+      row('Eats', ['plants', 'other animals', 'anything'][DIET[n] || 0]); row('Size', b[0] + ' m long'); row('Herd', 'up to ' + b[15]); row('Speed', b[16] + ' m/s');
+      row('Numbers', p > 1.15 ? 'many now' : p < 0.85 ? 'few now' : 'steady'); if (pkDo) row('Now', DOING[pkDo].slice(3));
+    } else if (l) {
+      row('Height', l[1] + ' m'); row('Grows', l[11] + '–' + l[12] + ' m up'); if (l[7]) row('Light', 'glows'); if (l[14]) row('Cold', 'frost-hardy');
+    } else if (pkC === 4 && SHARE.folk) {
+      const f = SHARE.folk.find((x) => n.includes(x.name.replace(/s$/, ''))) || SHARE.folk[0];
+      if (f) { row('Built by', 'the ' + f.name); row('Their way', f.what); }
+      if (houseBeing()) { const p = HB.p, a = SAGA.now - p.b; row('Town', HB.T.name); row('Home of', `${p.n} of clan ${p.clan}, ${a < 14 ? 'a child' : p.tr}, ${a}`); row('Now', doing(HB.T, p)); row('Feels', mood(HB.T, p)); row('Life', 'I, then the Chronicle tab'); }
+    }
+    if (known && bound >= 0 && (b || l)) { const cs = saga(bound).cult; if (cs.length) row('Called', cs.map((C) => { const c = called(C, n); return `“${c.w}”${c.g ? ' (' + c.g + ')' : ''} by the ${C.f.name}`; }).join('<br>')); }
+    if (known && (b || l)) row('Yields', yieldOf(n));
+  } else if (TGT[0] === 1 && !AP[0]) {
+    const i = TGT[1], o = i * 16, ty = BODY[o + 4], R = BODY[o + 3], pal = BODY[o + 6];
+    title = tgtName.split(', ')[0]; here(); sub = howFar(max(hypot(CAMU[0] - BODY[o], CAMU[1] - BODY[o + 1], CAMU[2] - BODY[o + 2]) - R, 0));
+    if (ty === 1) {
+      let np = 0; for (let j = 0; j < nBody; j++) if (BODY[j * 16 + 4] === 2) np++;
+      row('Kind', BODY[o + 7] === 2 ? 'pulsar' : BODY[o + 7] === 3 ? 'white dwarf, feeding on its twin' : KIND[sysT] === 'twin suns' ? 'one of twin suns' : KIND[sysT]); row('Radius', howFar(R)); row('Surface', STK[pal]); row('Worlds', np || 'none');
+    } else if (ty === 2) {
+      let nm = 0; for (let j = 0; j < nBody; j++) if (BODY[j * 16 + 4] === 3 && BODY[j * 16 + 10] === i) nm++;
+      const sea = BODY[o + 9], ice = BODY[o + 15], v = VOLC[i];
+      row('Kind', WORLD[pal]); row('Radius', howFar(R)); row(pal === 4 ? 'Lava' : 'Water', sea > 0.6 ? 'an ocean, few islands' : sea > 0.26 ? 'seas and lakes' : 'a few lakes');
+      row('Ice', ice > 0.995 ? 'frozen all over' : ice > 0.12 ? 'wide polar caps' : 'small polar caps'); row('Volcanoes', v > 0.6 ? 'many' : v > 0 ? 'some' : 'none');
+      row('Moons', nm || 'none'); if (BODY[o + 7]) row('Rings', 'yes'); if (ISLE[i]) row('Sky', 'islands adrift over its sea');
+      if (pal !== 4 && (BODY[o + 5] * 0.618) % 1 < 0.45) row('Field', 'strong: auroras at the poles');
+    } else if (ty === 3) { row('Kind', MOONK[pal]); row('Radius', howFar(R)); row('Circles', bodyName(BODY[o + 10])); if (BODY[o + 7]) row('Rings', 'yes'); }
+    else if (ty === 6) { row('Kind', BODY[o + 7] ? 'comet, broken up by its star' : 'comet'); row('Orbit', (TAU / abs(BODY[o + 13]) / 60).toFixed(0) + ' min, stretched ' + (BODY[o + 8] * 100 | 0) + '%'); row('Tails', CV[i * 4 + 3] > 0.05 ? 'out: near its star' : 'asleep: far from its star'); }
+    else if (ty === 7) { row('Kind', 'rogue world: no sun'); row('Radius', howFar(R)); }
+    else if (ty === 8) { row('Kind', ['ringworld, broken', 'shell round a star, unfinished', 'row of beacons'][pal]); row('Size', howFar(R * 2)); row('Built by', 'unknown, long gone'); }
+    else if (ty === 9) { row('Kind', 'derelict ship'); row('Length', howFar(R * 2)); row('Crew', 'none'); }
+    else if (ty === 10) { row('Kind', 'wormhole'); row('Leads to', wormName(i).slice(12)); row('Mouth', howFar(R * 2) + ' wide'); }
+  } else if (TGT[0] > 1 && !AP[0]) { title = tgtName.split(', ')[0]; sub = tgtName.split(', ')[1] || ''; }
+  const s = title ? `<b>${title}</b><small>${sub}</small><dl>${rows.join('')}</dl>` : '';
+  if (s !== cardS) { cardS = s; $('hc').innerHTML = s; }
+}
+// a kind is discovered by looking at one from within reach for a second; water life by swimming in its water
 let lookN = '', lookC = 0, swimT = 0, toastT = 0;
 const toast = (s) => { $('y').textContent = s; $('y').className = 'on'; toastT = 4; };
 function sayAhead() {
@@ -255,6 +344,7 @@ function sayAhead() {
   const cm = cometIn();
   if (cm !== sayAhead.cm) { sayAhead.cm = cm; if (cm) toast(`✦ In the tail of ${cm}, gas blown from its ice by the star's wind`); }
   if (ck !== sayAhead.cl) { sayAhead.cl = ck; if (ck) toast(`✦ Among the galaxies of the ${ck} cluster, in its hot gas`); }
+  card();
   if (mapK > 0.1) return '';
   if (AP[0]) return '→ ' + apName + ' · ' + howFar(max(apD, 0)) + '   (T stops)';
   return p || label();
@@ -552,9 +642,14 @@ function navPre(dt) {
     mapZ = clamp(mapZ * Math.exp((mapOut - mapIn) * dt * 2.8), 0.02, 6e7);
     lD += ((mapOn ? Math.log(mapZ) : Math.log(0.04)) - lD) * (1 - Math.exp(-dt * 2.6)); mD = Math.exp(lD);
   }
-  // fast travel streaks the view and widens it a little; the close-up narrows it
-  const kk = 1 - Math.exp(-dt * 5);
-  apBlur += ((AP[0] ? clamp((Math.log10(apS + 1) - 2.2) / 4, 0, 0.85) : 0) - apBlur) * kk;
+  // Fast travel streaks the view and widens it a little, the more the further the journey: a hop over the ground
+  // hardly at all, the crossing to another galaxy fully. It comes on with the speed and eases off on arrival. With it
+  // the view shakes, a few pixels at most (the canvas itself is nudged; off in the menu). The close-up narrows the view.
+  const kk = 1 - Math.exp(-dt * 5), far = pow(clamp((Math.log10(apD0 + 1) - 2.3) / 11, 0.03, 1), 0.8);
+  apBlur += ((AP[0] ? 0.92 * far * clamp((Math.log10(apS + 1) - 1.5) / 2.5, 0, 1) * clamp(apD / apD0 * 8, 0, 1) : 0) - apBlur) * kk;
+  const sh = shakeOn && !mapOn ? apBlur * apBlur * 9 : 0;
+  if (sh > 0.05) { const t = performance.now() / 1000; canvas.style.translate = ((sin(t * 31) + sin(t * 47.3)) * sh * 0.5).toFixed(2) + 'px ' + ((sin(t * 37.7) + sin(t * 53.1)) * sh * 0.5).toFixed(2) + 'px'; canvas.style.scale = (1.004 + sh * 0.004).toFixed(4); shk = true; }
+  else if (shk) { canvas.style.translate = canvas.style.scale = ''; shk = false; }
   UB[63] = max(apBlur, mapK * 0.25 + Math.sin(PI * mapK) * 0.3);
   TANH += ((mZ ? 0.15 : 0.6 + 0.22 * apBlur) - TANH) * (1 - Math.exp(-dt * 7));
 }

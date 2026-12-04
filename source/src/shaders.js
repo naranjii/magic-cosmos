@@ -1069,14 +1069,100 @@ fn space(rd0: vec3f, full: bool, sv: vec3f) -> vec3f {
 // (palette: the colour of the star at its other end). Planets are coloured by the same formula their ground is made from.
 const BAX = vec3f(.3162, .9487, 0.);
 const STC = array<vec3f, 4>(vec3f(1., .70, .36), vec3f(.42, .66, 1.), vec3f(1., .30, .10), vec3f(.85, .92, 1.));
-fn sunS(n: vec3f, rd: vec3f, k: i32) -> vec3f {
-  let t = g.cam.w; let f = select(1., .35, k == 2);
-  let gr = vN(n * 9. * f + t * .12) * .6 + vN(n * 27. * f - t * .17) * .4;
-  return STC[k] * (1.6 + 5. * gr * gr) * (.35 + .65 * sat(dot(n, -rd))) + vec3f(3.) * pow(gr, 6.) * select(1., .3, k == 2);
+// The face of a star (k: yellow, blue, red giant, white dwarf). Its gas turns faster at the equator than near the poles.
+// Granules: cells of gas welling up, bright in their middle with dark lanes between (a red giant's are huge and slow).
+// Spots in a belt either side of the equator, dark with a paler fringe, and bright faculae round them. Darker and
+// redder towards the limb. A white dwarf is small, smooth and fierce.
+// the cells of a star's skin: hot gas wells up in the middle of each and sinks, cooler and darker, along its edges.
+// x: how far inside a cell (0 on the lane between two), y: a number of the cell's own
+fn gran(p: vec3f, t: f32) -> vec2f {
+  let c0 = floor(p - .5); var d1 = 9.; var d2 = 9.; var id = 0.;
+  for (var i = 0; i < 8; i++) {
+    let c = c0 + vec3f(f32(i & 1), f32((i >> 1) & 1), f32(i >> 2)); let hh = h3(c + 3.7);
+    let r = p - c - .5 - .38 * sin(hh * 6.283 + t * (.6 + hh.zxy)); let d = dot(r, r);
+    if (d < d1) { d2 = d1; d1 = d; id = hh.x; } else if (d < d2) { d2 = d; }
+  }
+  return vec2f(sqrt(d2) - sqrt(d1), id);
 }
-fn moonS(n: vec3f, col: vec3f, L: vec3f) -> vec3f {
-  let cr = vN(n * 6.) * .6 + vN(n * 17.) * .4;
-  return col * (.5 + .7 * cr - .4 * ss(.56, .68, vN(n * 11. + 5.))) * (ss(-.08, .3, dot(n, L)) * 1.6 + .012);
+fn sunS(n: vec3f, rd: vec3f, k: i32, sd: f32) -> vec3f {
+  let t = g.cam.w; let f = select(1., .3, k == 2); let slow = select(1., .25, k == 2);
+  let lon = t * .015 * slow * (1. - .45 * n.y * n.y); let cs = cos(lon); let sn = sin(lon);
+  let m = vec3f(n.x * cs - n.z * sn, n.y, n.x * sn + n.z * cs);
+  let w = vN(m * 5. * f + sd);
+  let ga = gran(m * 26. * f + w * 1.5, t * .5 * slow); let gb = gran(m * 61. * f + 9.1, t * .8 * slow);
+  let g2 = ss(0., .3, gb.x) * (.6 + .4 * gb.y); let gr = ss(.02, .34, ga.x) * (.62 + .38 * ga.y) * .74 + g2 * .26;
+  let sp0 = vN(m * 4.5 * f + sd * 3.1); let belt = mix(exp(-pow((abs(n.y) - .3) / .2, 2.)), 1., select(0., .7, k == 2));
+  let pen = ss(.60, .66, sp0) * belt * select(1., .2, k == 3); let um = ss(.67, .72, sp0) * belt * select(1., .2, k == 3);
+  var c = STC[k] * (.7 + 3.2 * gr * gr) * (1. - .5 * pen) * (1. - .8 * um);
+  c += STC[k] * 2.2 * ss(.5, .6, sp0) * (1. - pen) * pow(g2, 3.) * belt + vec3f(3.) * pow(gr, 7.) * select(1., .25, k == 2) * (1. - pen);
+  if (k == 3) { c = STC[3] * (3. + 2. * g2 * g2); }
+  let mu = sat(dot(n, -rd));
+  return mix(c * vec3f(1., .55, .3), c, pow(mu, .5)) * (.25 + .75 * pow(mu, .55));
+}
+// craters at one scale: p is the point on the ball times the scale. In each cell of a grid one crater, a bowl with a
+// raised rim; the fresh ones have a bright halo thrown out round them. x: height, y: halo.
+fn crat(p: vec3f, sd: f32) -> vec2f {
+  let c0 = floor(p - .5); var h = 0.; var ej = 0.;
+  for (var i = 0; i < 8; i++) {
+    let c = c0 + vec3f(f32(i & 1), f32((i >> 1) & 1), f32(i >> 2)); let hh = h3(c + sd);
+    let r = .1 + .2 * hh.z * hh.z; let d = length(p - c - .25 - .5 * hh) / r;
+    if (d < 1.7) {
+      let rim = exp(-pow((d - 1.) / .16, 2.)) * .22;
+      h += select(rim, (d * d - 1.) * .5 + rim, d < 1.) * r * ss(1.7, 1.4, d);
+      ej += step(.72, hh.x) * exp(-max(d - 1., 0.) * 3.) * step(.9, d) * ss(1.7, 1.4, d);
+    }
+  }
+  return vec2f(h, ej);
+}
+// a moon's ground at n (kind k: 0 cratered, 1 ice, 2 volcanic, 3 rust): its height in radii, and marks for the colours
+// (y: maria, cracks, calderas or canyons; z: the bright halos of fresh craters)
+fn moonH(n: vec3f, sd: f32, k: i32) -> vec3f {
+  let b = vN(n * 3. + sd) * .5 + vN(n * 8. - sd) * .3 + vN(n * 21. + sd) * .2;
+  let c1 = crat(n * 4., sd); let c2 = crat(n * 10., sd + 7.); let c3 = crat(n * 26., sd + 13.);
+  let ch = c1.x / 4. + c2.x / 10. + c3.x / 26.; let ej = max(c1.y, max(c2.y, c3.y * .6));
+  if (k == 1) {
+    // ice: a smooth shell, split by long dark cracks
+    let w = vN(n * 2. + sd) * 2.; let ln = max(ss(.035, 0., abs(vN(n * 5. + sd + w) - .5)), ss(.02, 0., abs(vN(n * 12. - sd + w) - .5)) * .7);
+    return vec3f(b * .004 + ch * .2 - ln * .003, ln, ej * .3);
+  }
+  if (k == 2) {
+    // volcanic: plains of sulphur, pocked with dark calderas
+    let cal = ss(.7, .76, vN(n * 7. + sd * 1.7));
+    return vec3f(b * .012 + ch * .12 - cal * .01, cal, 0.);
+  }
+  if (k == 3) {
+    // rust: dusty highlands cut by long canyons
+    let can = ss(.06, 0., abs(vN(n * 3. + sd * 2. + vN(n * 7.) * .5) - .5)) * ss(.4, .6, vN(n * 1.5 - sd));
+    return vec3f(b * .03 + ch * .6 - can * .02, can, ej * .5);
+  }
+  // cratered: grey highlands, and dark smooth seas of old lava where craters are few
+  let ma = ss(.52, .6, vN(n * 2.2 + sd * 1.3) * .7 + vN(n * 6. + sd) * .3);
+  return vec3f(b * .02 * (1. - .7 * ma) + ch * (1. - .65 * ma) - ma * .008, ma, ej * (1. - .5 * ma));
+}
+// a moon as a ball: lit by its star (L) with no air to soften it, its ground's relief felt in the light
+fn moonS(n: vec3f, rd: vec3f, L: vec3f, sd: f32, k: i32, e0: f32) -> vec3f {
+  let e = clamp(e0, .0012, .02); let t1 = normalize(cross(n, select(vec3f(0., 1., 0.), vec3f(1., 0., 0.), abs(n.y) > .9))); let t2 = cross(n, t1);
+  let h0 = moonH(n, sd, k); let ha = moonH(normalize(n + t1 * e), sd, k).x; let hb = moonH(normalize(n + t2 * e), sd, k).x;
+  let nb = normalize(n - (t1 * (ha - h0.x) + t2 * (hb - h0.x)) / e * 1.6);
+  let lit = sat(dot(nb, L)) * sat(dot(n, L) * 8. + .25) * 1.15 + .01; let tx = vN(n * 60. + sd) * .25 + .85; let t = g.cam.w;
+  var a = vec3f(0.); var em = vec3f(0.);
+  if (k == 1) {
+    a = mix(mix(vec3f(.5, .58, .7), vec3f(.68, .72, .78), vN(n * 9. + sd)), vec3f(.36, .17, .12), h0.y * .85) * tx;
+    em = vec3f(1.) * pow(sat(dot(reflect(rd, nb), L)), 50.) * .5 * sat(dot(n, L) * 8.);
+  } else if (k == 2) {
+    let sv = vN(n * 4. + sd * 2.); let fr = ss(.6, .75, vN(n * 9. - sd));
+    a = mix(mix(mix(vec3f(.8, .68, .25), vec3f(.85, .4, .12), ss(.35, .65, sv)), vec3f(.9, .9, .82), fr * .7), vec3f(.05, .04, .04), h0.y) * tx;
+    // lava in the calderas, brightest in the middle, breathing
+    em = vec3f(2.4, .55, .08) * ss(.5, 1., h0.y) * ss(.78, .86, vN(n * 7. + sd * 1.7)) * (.7 + .3 * sin(t * .8 + sv * 30.)) + vec3f(1.2, .2, .03) * h0.y * ss(.04, 0., abs(vN(n * 40.) - .5)) * .6;
+  } else if (k == 3) {
+    a = mix(mix(vec3f(.5, .24, .14), vec3f(.72, .5, .36), ss(.3, .7, vN(n * 5. + sd))), vec3f(.2, .1, .08), h0.y * .7) * tx;
+    a = mix(a, vec3f(.9, .92, .95), ss(.86, .92, abs(n.y) + .05 * vN(n * 12.)));
+  } else {
+    let tint = mix(vec3f(.5, .49, .5), vec3f(.55, .5, .44), fract(sd * .37));
+    a = tint * (.75 + .5 * vN(n * 14. + sd)) * (1. - .55 * h0.y) * tx;
+  }
+  a = a * (1. + .8 * h0.z);
+  return a * lit + em;
 }
 fn cloudK(n: vec3f) -> f32 { let w = vN(n * 7. + 2.); return ss(.5, .74, vN(n * 5. + vec3f(g.cam.w * .004, 0., 0.) + w) * .6 + vN(n * 14. + g.cam.w * .006) * .4) * .85; }
 // a planet seen as a ball: n its surface normal (in space), rs how much of the sun its ring hides there
@@ -1220,7 +1306,20 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
     if (ty == 1 && b > 0.) {
       // a sun's corona; from far away a steady point of light to steer by
       let col = STC[i32(Q.z)];
-      c += col * (exp(-max(dm - P.w, 0.) / (P.w * .3)) * .9 + pow(P.w / max(dm, P.w), 2.5) * .16 + exp(-pow(dm / (b * px * 1.8), 2.)) * 3. * ss(3., .8, P.w / (b * px)));
+      // (seen from near, the glow round the limb is held back so that what stands off it shows)
+      c += col * (exp(-max(dm - P.w, 0.) / (P.w * .3)) * mix(.9, .3, ss(30., 300., P.w / (b * px))) + pow(P.w / max(dm, P.w), 2.5) * .16 + exp(-pow(dm / (b * px * 1.8), 2.)) * 3. * ss(3., .8, P.w / (b * px)));
+      if (P.w > b * px * 10. && dm > P.w * .97 && dm < P.w * 2.4) {
+        // From near: prominences, tongues of gas standing off the limb where the field holds them up (tall and slow on
+        // a red giant, none on a white dwarf); streamers, the rays of the corona; and now and then a flare
+        let k = i32(Q.z); let q = normalize(rd * b - P.xyz); let hg = max(dm - P.w, 0.) / P.w;
+        let pk = select(select(select(1., .5, k == 1), 1.8, k == 2), 0., k == 3);
+        let ar = pow(sat(vN(q * 5. + Q.y + vec3f(0., t * .02, 0.)) * 1.6 - .5), 2.);
+        let fl = vN(q * 24. + vec3f(0., -t * .12 - hg * 5., Q.y));
+        c += mix(vec3f(1.3, .3, .12), col, .35) * ar * exp(-hg / (.05 + .28 * ar * pk)) * (.35 + 1.3 * fl) * 5. * pk * ss(.97, 1., dm / P.w);
+        c += col * pow(vN(q * 8. + Q.y * 2.), 3.) * exp(-hg / .6) * select(.5, 1.2, k == 1) * ss(.97, 1.02, dm / P.w);
+        let ft = t * .04 + Q.y; let fp = normalize(h3(vec3f(floor(ft), Q.y, 1.)) - .5); let fx = fract(ft);
+        c += vec3f(1.2, 1., .85) * exp(-fx * 6.) * ss(0., .04, fx) * exp(-length(q - fp) * 7.) * exp(-hg / .3) * 5. * pk;
+      }
       if (Q.w > .5 && Q.w < 2.5) {
         // a white dwarf sweeps two beams around; a pulsar spins them many times faster, and flashes each time one
         // passes over the camera
@@ -1243,8 +1342,8 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
   if (bi >= 0) {
     let P = g.bd[bi * 4]; let Q = g.bd[bi * 4 + 1]; let S = g.bd[bi * 4 + 2]; let L = g.bd[bi * 4 + 3].xyz; let ty = i32(Q.x);
     let p = rd * max(bt, 0.) - P.xyz; let nr = normalize(p); var bc = vec3f(0.);
-    if (ty == 1) { bc = sunS(nr, rd, i32(Q.z)); }
-    else if (ty == 6) { bc = moonS(nr, vec3f(.3, .28, .27), L) + vec3f(.5, .7, 1.) * pow(vN(nr * 5. + t * .3), 4.) * S.w * 2.; }
+    if (ty == 1) { bc = sunS(nr, rd, i32(Q.z), Q.y); }
+    else if (ty == 6) { bc = moonS(nr, rd, L, Q.y, 0, px * max(bt, 0.) / P.w) * .6 + vec3f(.5, .7, 1.) * pow(vN(nr * 5. + t * .3), 4.) * S.w * 2.; }
     else if (ty == 7) {
       // a rogue world: no sun, only the faint light of the stars round it and its own warmth glowing through cracks
       let e = vN(nr * 6. + Q.y) * .6 + vN(nr * 19.) * .4;
@@ -1252,7 +1351,7 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
       bc = mix(vec3f(.02, .025, .04), vec3f(.07, .08, .1), e) * (.4 + .6 * sat(nr.y * .5 + .5)) + vec3f(1., .3, .07) * cr * (.35 + .15 * sin(t * .5 + Q.y))
         + vec3f(.25, .35, .65) * pow(1. - sat(dot(nr, -rd)), 4.) * .3;
     }
-    else if (ty == 3) { bc = moonS(nr, mix(vec3f(.62, .58, .66), vec3f(.55, .8, .85), fract(Q.y * .37)), L); }
+    else if (ty == 3) { bc = moonS(nr, rd, L, Q.y, i32(Q.z), px * max(bt, 0.) / P.w); }
     else {
       var rs = 0.;
       if (Q.w > .5) { let sr = -dot(p, BAX) / dot(L, BAX); if (sr > 0.) { rs = ringA(length(p + L * sr) / P.w); } }
@@ -1347,6 +1446,17 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
         c = mix(c, r.xyz, r.w);
       }
     }
+    if (ty == 3 && Q.z > 1.5 && Q.z < 2.5 && dot(P.xyz, P.xyz) < P.w * P.w * 1e6) {
+      // a volcanic moon's plumes: umbrellas of gas thrown up from two vents, pale blue where the star lights them
+      let L = g.bd[i * 4 + 3].xyz;
+      for (var k = 0; k < 2; k++) {
+        let v = normalize(h3(vec3f(Q.y, f32(k), 5.)) - .5); let B = P.xyz + v * P.w * 1.1; let b2 = dot(B, rd);
+        if (b2 > 0. && b2 < bt) {
+          let d2 = length(cross(B, rd)) / P.w; let up = dot(rd * b2 - P.xyz, v) / P.w - 1.;
+          c += vec3f(.55, .7, 1.) * exp(-pow(d2 / .13, 2.)) * ss(-.02, .06, up) * (.25 + .2 * vN(vec3f(d2 * 30., up * 20. - t * .5, f32(k)))) * sat(dot(v, L) * 3. + .8) * .9;
+        }
+      }
+    }
     if (ty == 9 && dot(P.xyz, P.xyz) < P.w * P.w * 1e7) {
       let r = wreck(rd, P.xyz, P.w, g.bd[i * 4 + 2].xyz, Q.y, px, bt, g.bd[i * 4 + 3].xyz);
       c = mix(c, r.xyz, r.w);
@@ -1409,7 +1519,7 @@ fn sky(y0: f32, rd: vec3f, full: bool) -> vec3f {
   var c = sp;
   // auroras, on worlds with a strong field: by night near the poles, curtains of light high up, green below and
   // violet above, their rays flickering (three sheets of them, one over the other, give the curtains their height)
-  if (g.pl.x > 1. && rd.y > .02 && y0 < 4e4 && fract(g.pl.y * .618) < .45 && g.pl.w != 4.) {
+  if (g.pl.x > 1. && rd.y > .02 && y0 < .2 * g.pl.x && fract(g.pl.y * .618) < .45 && g.pl.w != 4.) {
     let k = (1. - dk) * ss(.74, .9, abs(sin(g.cam.z / g.pl.x)));
     if (k > .01) {
       let tm = g.cam.w; var au = vec3f(0.);
@@ -1418,7 +1528,7 @@ fn sky(y0: f32, rd: vec3f, full: bool) -> vec3f {
         let cu = pow(sat(1. - abs(vN(vec3f(p.x * 1.1 + w * 2.5, p.y * .35, tm * .02)) - .5) * 6.), 2.);
         au += mix(vec3f(.08, 1., .4), vec3f(.65, .15, .85), f32(j) * .5) * cu * (.35 + .65 * vN(vec3f(p.x * 26., p.y * 5., tm * .5))) * (1. - .25 * f32(j));
       }
-      c += au * k * 1.5 * ss(.02, .2, rd.y);
+      c += au * k * 1.5 * ss(.02, .2, rd.y) * ss(.2, .06, y0 / g.pl.x);
     }
   }
   if (g.bn.z > 0. && rd.y > .01 && y0 < 1450.) {
@@ -1433,6 +1543,31 @@ fn sky(y0: f32, rd: vec3f, full: bool) -> vec3f {
   return c * T + hazeL(rd, dk) * (1. - T);
 }
 // the sea and every lake seen from above: the sky mirrored in dark water. s, sw: wave slopes sampled by the caller
+// plates of crust adrift: cells whose middles wander slowly. x: how far from the nearest seam, y: the plate's own number
+fn plates(p: vec2f, t: f32) -> vec2f {
+  let c = floor(p); var f1 = 9.; var f2 = 9.; var id = 0.;
+  for (var j = -1; j <= 1; j++) {
+    for (var i = -1; i <= 1; i++) {
+      let o = vec2f(f32(i), f32(j)); let h = h3(vec3f(c + o, 7.));
+      let q = o + .5 + .36 * sin(t * (.08 + .12 * h.z) + 6.283 * h.xy) - (p - c); let d = dot(q, q);
+      if (d < f1) { f2 = f1; f1 = d; id = h.z; } else if (d < f2) { f2 = d; }
+    }
+  }
+  return vec2f(sqrt(f2) - sqrt(f1), id);
+}
+// Lava: plates of dark crust adrift on the glow, splitting along bright seams that open and close; here and there it
+// wells up molten with no crust at all. (Far off, the seams run together into an even glow.)
+fn lavaC(wp: vec3f, dk: f32, fr: f32) -> vec3f {
+  let t = g.cam.w; let d = length(wp - g.cam.xyz); let far = ss(200., 1800., d);
+  let w = vec2f(vN(vec3f(wp.xz * .02, t * .01)), vN(vec3f(wp.xz * .02 + 31., t * .01))); let p = wp.xz * .06 + w * 1.6;
+  let P1 = plates(p, t); let P2 = plates(p * 3.3 + 5., t * 1.7);
+  let well = ss(.66, .82, vN(vec3f(wp.xz * .009, t * .006) + 9.));
+  let seam = max(ss(.1, 0., P1.x), ss(.09, 0., P2.x) * .45 * ss(.3, .7, P1.y));
+  let heat = mix(sat(seam + well), .13 + .7 * well, far);
+  let crust = vec3f(.05, .04, .038) * (.45 + .7 * P1.y + .4 * vN(vec3f(p * 14., 3.))) * (.12 + dk) * (1. + 2. * fr);
+  let glow = mix(vec3f(1.25, .17, .012), vec3f(2.8, 1.25, .3), pow(heat, 3.)) * heat * (.85 + .2 * sin(t * .6 + P1.y * 25.));
+  return crust * (1. - heat) + glow;
+}
 // rings on the water where rain falls: in each cell of two grids a drop lands now and then, and a ring runs out from it
 fn rings(p: vec2f) -> vec2f {
   var o = vec2f(0.);
@@ -1451,6 +1586,7 @@ fn seaTop(wp: vec3f, s: vec2f, sw: vec2f) -> vec3f {
   var R = reflect(V, nu); R.y = abs(R.y) + .02; R = normalize(R);
   let fr = .05 + .95 * pow(1. - sat(dot(-V, nu)), 4.);
   let pb = i32(g.pl.w) * 9;
+  if (pb == 36) { return lavaC(wp, dk, fr); }
   let body = (PALS[pb + 6] + PALS[pb + 6] * 4. * sat(s.x * .5 + s.y * .4 + .3) * .12) * (.04 + .96 * dk + select(0., 3., pb == 36));
   let gl = max(dot(R, L), 0.);
   return mix(body, sky(0., R, false), fr) + SUNA * dk * (pow(gl, 220.) * 2.2 + pow(gl, 30.) * .12) * (.3 + fr);
@@ -1616,10 +1752,12 @@ struct LO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   let crk = ss(.04, .0, abs(B.a - .5)) * ss(.15, .6, vf.z) * ss(500., 80., dist);
   c += vec3f(2.2, .55, .08) * (vf.y * (.75 + .5 * sin(g.cam.w * .7 + A.a * 9.)) + crk * .5 * (1.1 - dk));
   if (pi == 4) {
-    let fz = (ss(.05, .0, abs(B.a - .5 + (A.a - .5) * .5)) * ss(.35, .6, big) + ss(.03, .0, abs(big2 - .5)) * .6) * ss(3000., 600., dist);
+    // (the cooled crust of old flows is cracked into plates, and the fire shows in the cracks)
+    let pcr = plates(i.wp.xz * .1, 0.).x;
+    let fz = (ss(.07, .0, pcr) * ss(.35, .6, big) + ss(.03, .0, abs(big2 - .5)) * .6) * ss(3000., 600., dist);
     c += vec3f(1.6, .38, .05) * fz * (.5 + .5 * sin(g.cam.w * .6 + big * 20.)) * (1.2 - .7 * dk) * ss(900., 150., dist) + vec3f(.5, .1, .02) * ss(.03, .0, abs(big2 - .5)) * (1. - dk);
     // heat bleeding into the rock round the cracks, and the glow of the lava sea on its shore
-    c += vec3f(.22, .045, .01) * (ss(.14, .0, abs(B.a - .5)) * ss(.35, .6, big) * ss(3000., 600., dist) + ss(14., 0., h) * 2.) * (1.1 - dk);
+    c += vec3f(.22, .045, .01) * (ss(.3, .0, pcr) * ss(.35, .6, big) * ss(3000., 600., dist) + ss(14., 0., h) * 2.) * (1.1 - dk);
   }
   let fl2 = textureSample(tD, sR, i.wp.xz * .004 + vec2f(g.cam.w * .003, 0.)).a;
   if (h < .5) {
@@ -1627,9 +1765,7 @@ struct LO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
     if (pi == 4) {
       // a sea of lava: a slow crust drifting on fire
       // (far off the crust pattern is finer than a pixel: there it fades to its mean)
-      let fd = ss(500., 2500., dist); let cv = fl2 + B.a * .3 - .15; let crust = mix(ss(.45, .55, cv), .5, fd);
-      let seam = ss(.05, 0., abs(cv - .5)) * (1. - fd);
-      c = mix(c, mix(mix(vec3f(1.3, .22, .03), vec3f(2.6, 1.25, .35), A.a * (1. - fd)), vec3f(.06, .04, .04) * (.6 + .8 * B.b) * (SUNA * dk * .6 + .1), crust) + vec3f(2.4, .9, .2) * seam, wk);
+      c = mix(c, lavaC(i.wp, dk, .05), wk);
     } else {
       // water: pale shallows at the shore, darker over the deeps, a wash of the sky's colour, bluer seen from high up
       let w = seaTop(i.wp, s, sw) * mix(1., .72, ss(-10., -160., h)) + (PALS[pi * 9 + 6] * 2. * ss(-5., 0., h) + PALS[pi * 9 + 7] * .06 + PALS[pi * 9 + 6] * 1.8 * ss(800., 8000., g.cam.y)) * dk;
@@ -1721,11 +1857,19 @@ fn beastKind(cc: vec2i) -> i32 {
   let ctr = (vec2f(cc) + .5) * 40.;
   if (length(ctr) < 240.) { return -1; }
   let hc = landH(ctr); let r = lh(cc.x, cc.y, 1048576, u32(g.pl.y) + 160u); var acc = 0.; let nb = i32(g.bn.w) / 32;
+  // the people of a settlement walk in and about it (they are the sixth kind, marked by what they wear: see vsB)
+  if (nb == 6 && (i32(g.an[21].w) / 10000) % 10 == 6 && hc > 1.) {
+    let per = 6.2831853 * g.pl.x; let nS = max(floor(per / 640. + .5), 1.); let ts = per / nS; let tc = vec2i(floor(ctr / ts)); let nsi = i32(nS); let sd = u32(g.pl.y);
+    if (lh(tc.x, tc.y, nsi, sd + 180u) < .45) {
+      let tm = (vec2f(tc) + .3 + .4 * vec2f(lh(tc.x, tc.y, nsi, sd + 181u), lh(tc.x, tc.y, nsi, sd + 182u))) * ts; let hC = landH(tm);
+      if (hC > 2. && hC < 140. && length(tm) > 320. && length(ctr - tm) < 88.) { return 5; }
+    }
+  }
   for (var s = 0; s < nb; s++) { let q = g.an[s * 4 + 3]; acc += .14 * (.5 + .5 * popN(q.z)) * step(q.x, hc) * step(hc, q.y); if (r < acc) { return s; } }
   return -1;
 }
 // 0 grazes, 1 hunts, 2 eats anything
-fn dietOf(s: i32) -> i32 { return i32(g.an[s * 4 + 1].w) / 100; }
+fn dietOf(s: i32) -> i32 { return (i32(g.an[s * 4 + 1].w) / 100) % 10; }
 const DIR8 = array<vec2i, 8>(vec2i(1, 0), vec2i(1, 1), vec2i(0, 1), vec2i(-1, 1), vec2i(-1, 0), vec2i(-1, -1), vec2i(0, -1), vec2i(1, -1));
 // Hunts. Time runs in windows of 36 s; in some of them the hunters of cell cc go after the herd of a cell next to it
 // (which: DIR8), if that is prey to them (grazers on land, not much bigger). -1: no hunt
@@ -1737,7 +1881,7 @@ fn huntOf(cc: vec2i, k: i32, w: i32) -> i32 {
   let o = min(i32(lh(cc.x + w * 17, cc.y - w * 5, 1048576, sd + 171u) * 8.), 7);
   let pk = beastKind(cc + DIR8[o]);
   if (pk < 0) { return -1; }
-  if (dietOf(pk) == 1 || g.an[pk * 4 + 3].y < 0. || g.an[pk * 4].x > g.an[k * 4].x * 1.6) { return -1; }
+  if (dietOf(pk) == 1 || dietOf(pk) == 3 || g.an[pk * 4 + 3].y < 0. || g.an[pk * 4].x > g.an[k * 4].x * 1.6) { return -1; }
   return o;
 }
 // whether the hunt of cell cc in window w ends in a kill
@@ -1866,7 +2010,7 @@ const TRH = array<f32, ${SHAPES.length}>(${SHAPES.map((s) => wf(s[0])).join(', '
 const LOA = array<vec4f, ${SHAPES.length * 4}>(${SHAPES.map((s) => [0, 1, 2, 3].map((l) => 'vec4f(' + s.slice(1 + l * 7, 5 + l * 7).map(wf).join(', ') + ')').join(', ')).join(',\n  ')});
 const LOB = array<vec3f, ${SHAPES.length * 4}>(${SHAPES.map((s) => [0, 1, 2, 3].map((l) => 'vec3f(' + s.slice(5 + l * 7, 8 + l * 7).map(wf).join(', ') + ')').join(', ')).join(',\n  ')});
 struct FO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) lp: vec3f,
-  @location(3) @interpolate(flat) col: vec4f, @location(4) k: vec2f };
+  @location(3) @interpolate(flat) col: vec4f, @location(4) k: vec2f, @location(5) an: vec4f };
 // lean v over towards the direction d (in the ground plane) by the angle whose cosine and sine are cs
 fn lean(v: vec3f, d: vec2f, cs: vec2f) -> vec3f {
   let a = dot(v.xz, d); let b = v.xz - d * a; let al = a * cs.x + v.y * cs.y;
@@ -1936,38 +2080,90 @@ fn lean(v: vec3f, d: vec2f, cs: vec2f) -> vec3f {
   let still = tx.w == 1. || tx.w == 4.; let run = select(1., 2.6, tx.w == 2. || tx.w == 3.);
   // (they shrink away at the edge of their field instead of popping out)
   let sc = tx.z * (1. - ss(.75, 1., length(vec2f(ij) - 31.5) / 32.)); let bl = A.x * sc; let br = A.y * sc; let ll = A.z * sc; let hr = A.w * sc;
-  let legs = i32(B.w) % 10; let extra = (i32(B.w) / 10) % 10; let part = i32(round(nq.w * 16.));
+  let legs = i32(B.w) % 10; let extra = (i32(B.w) / 10) % 10; let pat = (i32(B.w) / 1000) % 10; let feat = (i32(B.w) / 10000) % 10; let part = i32(round(nq.w * 16.));
   // its legs keep step with its speed; two-legged ones hop
   let ph = select(g.cam.w * g.an[s + 3].w / max(A.z, .15) * 1.6 * run, 0., still) + f32(c.z) * 2.;
+  let mv = select(1., 0., still);
+  // the short-legged ones go like lizards: the back winds from side to side and the legs stand out
+  let low = ss(1.5, .7, A.z / max(A.y, .01));
   var y0 = ll + br + abs(sin(ph)) * .04 * ll;
-  if (legs == 2) { y0 += abs(sin(ph * .5)) * ll * .9; }
-  let na = select(B.y * 1.4, -.75, still); let hd = vec3f(bl * .5 + hr * .6 + B.x * sc * cos(na), y0 + B.x * sc * sin(na) + br * .2, 0.);
-  var q: vec3f; var nn = nq.xyz; var col = g.an[s + 2].rgb * .7; var ao = .6 + .4 * nq.y;
-  if (part == 0) { q = vec3f(0., y0, 0.) + p * vec3f(bl * .5, br, br * .9); }
-  else if (part == 1) { q = hd + p * vec3f(hr * 1.3, hr, hr); }
-  else if (part == 2) {
+  let folk = feat == 6;
+  if (legs == 2 && !folk) { y0 += abs(sin(ph * .5)) * ll * .9; }
+  // it breathes
+  let bq = br * (1. + .03 * sin(g.cam.w * 1.9 + f32(c.z) * 1.3));
+  let na = select(B.y * 1.4, -.75, still); var hd = vec3f(bl * .5 + hr * .6 + B.x * sc * cos(na), y0 + B.x * sc * sin(na) + br * .2, 0.);
+  var q: vec3f; var nn = nq.xyz; var col = g.an[s + 2].rgb * .7; var ao = .6 + .4 * nq.y; var pc = part;
+  // a person stands upright: the head over the shoulders, skin where the robe does not cover (each a shade of its own)
+  if (folk) { hd = vec3f(bl * .2, y0 + br * 1.05 + hr * .8, 0.); if (part != 2) { col = mix(vec3f(.5, .36, .27), vec3f(.2, .13, .1), fract(f32(c.x * 7 + c.y * 13 + c.z * 5) * .381)) * 1.3; } }
+  if (part == 0) {
+    // a deep chest, a belly drawn up behind, a back that rises a little between
+    let u = p.x; let dn = step(p.y, 0.);
+    q = vec3f(0., y0 + bq * .07 * (1. - u * u), 0.) + p * vec3f(bl * .5, bq * (1. + .16 * u * dn), bq * .9 * (1. + .1 * u));
+    q.z += sin(ph + u * 2.2) * br * .16 * low * mv;
+  } else if (part == 1) {
+    // the head narrows to a muzzle
+    let mz = max(p.x, 0.) * select(1., .25, folk);
+    q = hd + vec3f(p.x * hr * (1.15 + .55 * mz), p.y * hr * (1. - .38 * mz) - mz * hr * .14, p.z * hr * (1. - .45 * mz));
+  } else if (part == 2) {
     if (extra == 0) { return o; }
-    q = vec3f(0., y0 + br * .3, 0.) + p * vec3f(bl * .52, br * select(1.2, 1.45, extra == 1), br * 1.3);
+    q = vec3f(0., y0 + br * .3, 0.) + p * vec3f(bl * .52, bq * select(1.2, 1.45, extra == 1), bq * 1.3);
+    if (folk) { q = vec3f(0., y0 - br * .25, 0.) + p * vec3f(bl * .62, bq * 1.45, bq * 1.08) * (1. - .25 * p.y); col *= .8 + .5 * fract(f32(c.x * 3 + c.y * 5 + c.z * 11) * .273); pc = 13; }
+    else if (extra == 2) { q += nq.xyz * br * .07 * sin(p.x * 9. + 1.) * sin(p.y * 8.) * sin(p.z * 9. + 2.); pc = 15; }
     col *= select(1.15, .55, extra == 1);
   } else if (part == 3) {
-    let a = vec3f(bl * .38, y0 + br * .2, 0.); q = mix(a, hd, p.y) + vec3f(0., p.x, p.z) * hr * .65; nn = vec3f(0., nq.x, nq.z);
+    // the neck: thick at the shoulders, hanging a little on its way to the head
+    let a = vec3f(bl * .38, y0 + br * .2, 0.);
+    q = mix(a, hd, p.y) - vec3f(0., sin(p.y * 3.14159) * B.x * sc * .1, 0.) + vec3f(0., p.x, p.z) * mix(min(br * .62, hr * 1.15), hr * .62, p.y); nn = vec3f(0., nq.x, nq.z);
   } else if (part == 4) {
-    let a = vec3f(-bl * .45, y0, 0.); let b = a + vec3f(-.85, -.5, sin(ph * .5) * .3) * B.z * sc;
-    q = mix(a, b, p.y) + vec3f(0., p.x, p.z) * br * .3 * (1. - p.y * .85); nn = vec3f(0., nq.x, nq.z);
-  } else {
+    // the tail: it hangs in a curve and a wave runs down it
+    if (B.z <= 0.) { return o; }
+    let a = vec3f(-bl * .45, y0 + br * .1, sin(ph - 2.2) * br * .16 * low * mv); let tl = B.z * sc;
+    q = a + vec3f(-.85 * p.y, -.55 * p.y * p.y, sin(ph * .5 - p.y * 2.6) * .32 * p.y) * tl + vec3f(0., p.x, p.z) * br * (.32 + .3 * low) * (1. - p.y * .9); nn = vec3f(0., nq.x, nq.z);
+  } else if (part < 11) {
     let j = part - 5;
     if (j >= legs) { return o; }
     let side = f32(j & 1) * 2. - 1.; let row = j >> 1u; let rows = max(legs / 2, 1);
     let x = select((f32(row) / f32(max(rows - 1, 1)) - .5) * bl * .7, 0., rows == 1);
-    let sw = sin(ph + f32((j & 1) ^ (row & 1)) * 3.14159) * ll * .35;
-    let hip = vec3f(x, y0 - br * .3, side * br * .6); let foot = vec3f(x + sw, y0 - ll - br, side * br * .75);
-    q = mix(foot, hip, p.y) + vec3f(p.x, 0., p.z) * max(br * .22, .03); col *= .7; ao = .45 + .55 * p.y;
+    let lp = ph + f32((j & 1) ^ (row & 1)) * 3.14159;
+    let sw = sin(lp) * ll * .35;
+    // the foot is lifted as it swings forward; the leg bends at the knee, thick above and thin below, on a paw
+    let hip = vec3f(x, y0 - br * .3, side * br * .6); let foot = vec3f(x + sw, y0 - ll - br + max(cos(lp), 0.) * ll * .16 * mv, side * br * (.75 + .9 * low));
+    let kb = select(1., -1., rows > 1 && row == rows - 1);
+    let rr = max(br * .3, .035) * mix(.36, 1., p.y * p.y) * (1. + .35 * step(p.y, .01));
+    q = mix(foot, hip, p.y) + vec3f(kb * ll * .13, ll * .1 * low, side * ll * .35 * low) * sin(p.y * 3.14159) + vec3f(p.x, 0., p.z) * rr; col *= .72; ao = .45 + .55 * p.y;
+  } else {
+    // what it wears on its head
+    let k = part - 11; let side = f32(k & 1) * 2. - 1.; let t = p.y; let ring = vec3f(p.x, 0., p.z);
+    if (folk) {
+      // arms: they swing against the legs
+      if (k > 1) { return o; }
+      let sh = vec3f(0., y0 + br * .6, side * br * .95); let sw = sin(ph + f32(k) * 3.14159) * ll * .3;
+      q = mix(sh, sh + vec3f(sw, -ll * .78, side * br * .15), t) + vec3f(.06 * sin(t * 3.14159) * ll, 0., 0.) + ring * max(br * .16, .03) * (1. - .3 * t); pc = 11;
+    } else if (feat == 1 && k < 2) {
+      let e = hr * (1. + 1.4 * ss(.6, 1.2, A.z / max(A.x, .01)));
+      q = hd + vec3f(-hr * .25, hr * .65, side * hr * .55) + vec3f(-.45 * t, 1.05 * t, side * .4 * t) * e + vec3f(p.x * .22, 0., p.z) * hr * .42 * sin(3.14159 * (.18 + .82 * t)); pc = 11;
+    } else if (feat == 2 && k < 2) {
+      q = hd + vec3f(hr * .05, hr * .72, side * hr * .42) + vec3f(-sin(t * 1.5) * .55, t, side * sin(t * 2.2) * .4) * hr * 1.5 + ring * hr * .2 * (1. - t * .9); pc = 14;
+    } else if (feat == 3 && k < 2) {
+      q = hd + vec3f(hr * .85, -hr * .4, side * hr * .45) + vec3f(t, t * t * 1.1 - sin(t * 3.14159) * .35, side * t * .3) * hr * 1.5 + vec3f(0., p.x, p.z) * hr * .17 * (1. - t * .85); pc = 14;
+    } else if (feat == 4) {
+      let f = f32(k);
+      q = hd + vec3f(hr * (.55 - f * .42), hr * (.78 - f * .06), 0.) + vec3f(-.5 * t, 1.25 - f * .12, 0.) * t * hr + vec3f(p.x, 0., p.z * .16) * hr * .42 * (1. - t); pc = 12;
+      col = col * .5 + g.an[s + 2].gbr * .9 + .1;
+    } else if (feat == 5) {
+      let b0 = hd + vec3f(-hr * .1, hr * .78, side * hr * .38); let e = hr * 1.9;
+      if (k < 2) { q = b0 + vec3f(-.3 * t + .5 * t * t, 1.5 * t, side * (.45 * t + .5 * t * t)) * e + ring * hr * .13 * (1. - t * .65); }
+      else { q = b0 + vec3f(-.025, .75, side * .35) * e + vec3f(.75 * t, .5 * t + .3 * t * t, side * .12 * t) * e * .7 + ring * hr * .09 * (1. - t * .7); }
+      pc = 14;
+    } else { return o; }
+    if (pc == 14) { col = vec3f(.62, .57, .47); }
   }
   let d = normalize(P.zw + vec2f(1e-5, 0.));
   let w = vec3f(q.x * d.x - q.z * d.y, q.y, q.x * d.y + q.z * d.x);
   nn = vec3f(nn.x * d.x - nn.z * d.y, nn.y, nn.x * d.y + nn.z * d.x);
   let wp = vec3f(P.x, tx.x, P.y) + w;
-  o.wp = wp; o.n = nn; o.lp = q * 3. + f32(c.z); o.col = vec4f(col, g.an[s + 2].w); o.k = vec2f(0., ao);
+  o.wp = wp; o.n = nn; o.lp = (q - vec3f(0., y0, 0.)) / max(bl, .05) * 6. + f32(c.z) * 3.1; o.col = vec4f(col, g.an[s + 2].w); o.k = vec2f(0., ao);
+  o.an = vec4f(p, f32(1 + pc + 16 * pat));
   o.cp = g.vp * vec4f(bend(wp), 1.);
   return o;
 }
@@ -1977,12 +2173,49 @@ fn lean(v: vec3f, d: vec2f, cs: vec2f) -> vec3f {
   let D = mix(textureSample(tD, sR, i.lp.xy * .31), textureSample(tD, sR, i.lp.xz * .31), n0.y * n0.y);
   let rd = normalize(i.wp - g.cam.xyz);
   var n = n0;
+  // an animal's coat: pale below and dark along the back, and over that the stripes, spots, scales or patches of its
+  // kind; eyes and a nose on its head; plates on a shell; what glows, glows along the marks
+  var col = i.col; var eye = 0.; var bsp = 0.; var gm = 1.; let isA = i.an.w > .5;
+  if (isA) {
+    let code = i32(i.an.w + .5) - 1; let pt = code % 16; let pa = code / 16; let up = n0.y; var m = 0.; var c3 = col.rgb;
+    if (pt != 14 && pt != 12 && pt != 13) {
+      let side = ss(-.75, -.1, up);
+      if (pa == 1) { m = ss(.15, .6, sin(i.lp.x * 6.5 + (D.r - .5) * 5. + sin(i.lp.y * 2.5) * 1.3)) * side; }
+      else if (pa == 2) {
+        let s3 = i.lp * 2.4; let ce = floor(s3); let hk = dot(ce, vec3f(1., 57., 113.));
+        m = ss(.3, .2, length(s3 - ce - .32 - .36 * vec3f(hs(hk), hs(hk + .37), hs(hk + .71)))) * side;
+      } else if (pa == 3) { m = ss(.45, .9, up) * .8; }
+      else if (pa == 4) {
+        let uv = vec2f(i.lp.x, i.lp.y * .8 + i.lp.z * .6) * 6.; let rw = floor(uv.y); let f = fract(vec2f(uv.x + .5 * rw, uv.y));
+        let e = ss(.28, .52, length(f - vec2f(.5, .38))); c3 *= 1.18 - .6 * e; bsp = .7 * (1. - e); m = ss(.5, .9, up) * .35;
+        if (col.a > .25) { gm = mix(2.4, .18, e); }
+      } else if (pa == 5) {
+        let s3 = i.lp * .85 + (D.r - .5) * .5; let ce = floor(s3); let hk = dot(ce, vec3f(1., 57., 113.));
+        let pk = ss(.46, .36, length(s3 - ce - .5 - .2 * (vec3f(hs(hk), hs(hk + .37), hs(hk + .71)) - .5))) * step(.35, hs(hk + .9));
+        c3 = mix(c3, c3 * .4 + vec3f(.34, .32, .28), pk * side);
+      }
+      c3 *= 1. - .62 * m;
+      if (col.a > .25 && (pa == 1 || pa == 2)) { gm = mix(.18, 2.4, m); }
+      // the belly pale, the back dark
+      c3 = mix(c3, c3 * 1.3 + .05, ss(-.15, -.85, up)) * mix(1., .84, ss(.3, .95, up));
+    }
+    if (pt == 1) {
+      let a = normalize(i.an.xyz); let de = length(a - normalize(vec3f(.5, .34, .72 * sign(a.z))));
+      eye = ss(.2, .15, de); c3 = mix(c3, vec3f(.012), max(eye, ss(.84, .93, a.x) * ss(-.5, -.1, a.y) * .8)) * mix(1., .6, ss(.3, .2, de) * (1. - eye));
+    } else if (pt == 2) {
+      let uv = i.an.xz * 2.6 + i.an.y; let rw = floor(uv.y); let f = abs(fract(vec2f(uv.x + .5 * rw, uv.y)) - .5); let mx = max(f.x, f.y);
+      c3 *= (1. - .6 * ss(.4, .49, mx)) * (.8 + .5 * ss(.5, .1, mx)); bsp = .5;
+    } else if (pt == 15) { c3 *= .7 + .7 * D.a; }
+    else if (pt == 14) { bsp = .6; c3 *= .8 + .4 * i.an.y; }
+    else if (pt == 13) { c3 *= (.75 + .5 * D.r) * (1. + .3 * ss(.55, .62, abs(fract(i.an.y * 2.5) - .5) * 2.) * step(i.an.y, -.2)); }
+    col = vec4f(c3, col.a);
+  }
   // crystals and boulders show their faces
   if (i.k.x > .5) { n = normalize(fn0); if (dot(n, rd) > 0.) { n = -n; } }
   let L = sunAt(i.wp); let dk = dayK(L.y); let nd = dot(n, L);
   let kf = min(i.k.x, 1.);
   let dif = mix(sat(nd * .72 + .14), sat(nd), kf);
-  let alb = i.col.rgb * (.24 + .36 * D.b) * mix(.55 + .45 * ss(.3, .55, D.r), 1., kf);
+  let alb = col.rgb * (.24 + .36 * D.b) * mix(.55 + .45 * ss(.3, .55, D.r), select(1., .85 + .3 * D.r, isA), max(kf, f32(isA)));
   if (g.cam.y < 0.) {
     // on the bed of a lake: the light of the water
     return fin(fog(alb * i.k.y * 2. * (sunE(i.wp.y, 0.) * sat(dot(n0, g.sun.xyz) * .6 + .4) * .7 + amb(i.wp, n0, 1., 0.) * 1.2), i.wp, 0.));
@@ -1996,8 +2229,14 @@ fn lean(v: vec3f, d: vec2f, cs: vec2f) -> vec3f {
     return fin(fogD(c, i.wp, dk));
   }
   c += SUNA * dk * pow(sat(dot(reflect(rd, n), L)), 24.) * .5 * kf * (.12 + i.col.a);
+  if (isA) {
+    // a sheen on scales, shell and horn, a glint in the eye, and the soft light round the edge of a coat
+    let rf = sat(dot(reflect(rd, n), L)); let fr = pow(1. - sat(dot(n, -rd)), 3.);
+    c += SUNA * dk * (pow(rf, 40.) * (.06 + .5 * bsp) + pow(rf, 180.) * 5. * eye) * i.k.y;
+    c += alb * (ambA(vec3f(0.), n) * .9 + SUNA * .35 * sat(nd + .4)) * dk * fr * (1. - eye) * i.k.y;
+  }
   // what glows, glows most by night
-  c += i.col.rgb * i.col.a * (.08 + 1.6 * (1. - dk)) * (.5 + D.a);
+  c += col.rgb * col.a * gm * (.08 + 1.6 * (1. - dk)) * (.5 + D.a);
   return fin(fogD(c, i.wp, dk));
 }
 `;
@@ -2085,22 +2324,22 @@ fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
 }
 // rain (or snow) in a box around the camera, as much of it as g.pl3.z says (the draw count). Streaks along the fall
 @vertex fn vsRain(@builtin(vertex_index) vi: u32, @location(0) a: vec4f) -> VO {
-  var o: VO; let q = quad(vi); let t = g.cam.w; let du = step(1.5, g.pl3.w); let sn = min(g.pl3.w, 1.); let B = 34.;
-  // (dust: grains like snow's, driven flat and fast by the wind)
-  let fall = mix(mix(11., 1.4, sn), .6, du); let wind = vec3f(1.8, 0., 1.) * mix(mix(1., .4, sn), 9., du);
+  var o: VO; let q = quad(vi); let t = g.cam.w; let em = step(2.5, g.pl3.w); let du = step(1.5, g.pl3.w) * (1. - em); let sn = min(g.pl3.w, 1.); let B = 34.;
+  // (dust: grains like snow's, driven flat and fast by the wind; embers: sparks that rise, swaying)
+  let fall = mix(mix(mix(11., 1.4, sn), .6, du), -2.2, em); let wind = vec3f(1.8, 0., 1.) * mix(mix(mix(1., .4, sn), 9., du), .5, em);
   var p = a.xyz * B + (wind - vec3f(0., fall, 0.)) * t + sn * .5 * vec3f(sin(t * .7 + a.x * 40.), 0., cos(t * .6 + a.z * 40.));
   p = g.cam.xyz + (fract((p - g.cam.xyz) / B + .5) - .5) * B;
   let v = p - g.cam.xyz; let d = max(length(v), .01);
   let dir = normalize(wind - vec3f(0., fall, 0.)); let side = normalize(cross(dir, v / d));
   let w = p + mix(dir * q.y * .42 + side * q.x * max(.006, d * .0008), (g.right.xyz * q.x + g.up.xyz * q.y) * max(.035, d * .0013), sn);
   o.cp = g.vp * vec4f(bend(w), 1.); o.uv = q; o.wp = p;
-  o.pr = vec4f(ss(B * .5, B * .3, d) * ss(1.5, 5., d) * (1. - step(p.y, 0.)), sn, du, 0.);
+  o.pr = vec4f(ss(B * .5, B * .3, d) * ss(1.5, 5., d) * (1. - step(p.y, 0.)), sn, du, em * (.3 + .7 * hs(a.x * 91. + floor(t * 3. + a.z * 50.))));
   return o;
 }
 @fragment fn fsRain(i: VO) -> @location(0) vec4f {
   let r = mix(abs(i.uv.x), length(i.uv), i.pr.y);
   let L = (ambA(vec3f(0.), vec3f(0., 1., 0.)) + SUNA * .15) * (.1 + .9 * dayK(g.sa.y));
-  return vec4f(mix(mix(vec3f(.5, .56, .62) * .09, vec3f(.7), i.pr.y), vec3f(.75, .45, .2) * .35, i.pr.z) * L * ss(1., .1, r) * i.pr.x, 0.);
+  return vec4f(mix(mix(vec3f(.5, .56, .62) * .09, vec3f(.7), i.pr.y), vec3f(.75, .45, .2) * .35, i.pr.z) * L * ss(1., .1, r) * i.pr.x * step(i.pr.w, 0.) + vec3f(3., .8, .12) * i.pr.w * ss(1., .1, r) * i.pr.x, 0.);
 }
 // Plumes: 160 sprites for each emitter in g.gy. A geyser erupts for about 9 s every 40-60 s, a jet of water and a
 // cloud of steam that drifts off; a volcano always smokes and throws up embers.

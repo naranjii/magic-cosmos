@@ -1,7 +1,7 @@
 // ============================================================================
 // development tools: only in dev.html (npm run build:dev), never in index.html
 // ============================================================================
-//   F    fly the camera along the scripted path (FLY in main.js), 90 s from the kelp up to space
+//   Y    fly the camera along the scripted path (FLY in main.js), 90 s from the kelp up to space
 //   B    the same flight as a benchmark: the resolution stays fixed, every frame is timed, the result is shown at the end
 //   F, B or 0-9 during a flight stop it
 {
@@ -45,10 +45,13 @@
   // toB(i, f): the camera f radii off body i of this system, looking at it
   window.toB = (i, f = 4, ax = 0.6, ay = 0.45, az = 0.66) => { const o = i * 16, d = BODY[o + 3] * f; CAMU[0] = BODY[o] + d * ax; CAMU[1] = BODY[o + 1] + d * ay; CAMU[2] = BODY[o + 2] + d * az; const l = hypot(ax, ay, az); DIRU[0] = -ax / l; DIRU[1] = -ay / l; DIRU[2] = -az / l; settle(0); return [BODY[o + 4], BODY[o + 3] | 0, BODY[o + 8]]; };
   // finds the nearest place where the ground is between lo and hi, from r0 m out, in a spiral
-  window.find = (lo, hi, r0 = 400) => { for (let r = r0; r < 30000; r += 97) for (let a = 0; a < TAU; a += 120 / r) { const x = F[CX] + cos(a) * r, z = F[CZ] + sin(a) * r, y = landH(x, z); if (y > lo && y < hi) return [x | 0, y | 0, z | 0]; } return null; }; window.sp = () => [bound, sysX, sysY, sysZ, nBody, F[NEARB]]; window.shot = () => { menu = false; body.className = 'g'; }; window.UB = UB; window.BODY = BODY; window.fillSystem = fillSystem; window.F = F;
+  window.find = (lo, hi, r0 = 400) => { for (let r = r0; r < 30000; r += 97) for (let a = 0; a < TAU; a += 120 / r) { const x = F[CX] + cos(a) * r, z = F[CZ] + sin(a) * r, y = landH(x, z); if (y > lo && y < hi) return [x | 0, y | 0, z | 0]; } return null; }; window.sp = () => [bound, sysX, sysY, sysZ, nBody, F[NEARB]]; window.shot = () => { menu = false; body.className = 'g'; }; window.say = () => { const s = sayAhead(); return s + ' || ' + $('hc').textContent; };
+  // the animals around the camera, as last read back from the graphics card (grab reads them: call it, wait, call again)
+  window.beasts = () => { pkT = 9; pkBusy = false; grab(1); const out = []; for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) { const q = (j * 128 + i * 2) * 4; if (PB[q + 1] >= 0 && PB[q + 2] > 0.5) out.push([BNAME[PB[q + 1] | 0], PB[q + 4], PB[q], PB[q + 5], PB[q + 6], PB[q + 7]]); } return out; };
+  window.BEAST = BEAST; window.share = share; window.SHARE = SHARE; window.UB = UB; window.BODY = BODY; window.fillSystem = fillSystem; window.F = F;
   addEventListener('keydown', (e) => {
     if (menu || e.repeat) return;
-    if (e.code === 'KeyF' || e.code === 'KeyB') {
+    if (e.code === 'KeyY' || e.code === 'KeyB') {
       if (flying) stop();
       else {
         flying = true; bench = e.code === 'KeyB'; F[FLT] = 0; if (sysX || sysY || sysZ) fillSystem(0, 0, 0); bound = 1; F[ROLL] = 0; // the flight is at home last = F[LAST]; nFrame = nGpu = 0;

@@ -26,12 +26,12 @@ What is left of Goals VII and VIII (the people themselves, culture, the chronicl
 
 ### Phase II — Beauty and feel
 
-1. [ ] **Stars** worth flying to: granules, spots, prominences and flares, each kind of star its own sight.
-2. [ ] **Moons** worth landing on: maria, rayed craters, rilles, ice moons with cracked shells, volcanic moons.
-3. [ ] **Lava and magma places**: flowing crust plates, glowing rivers, fountains, heat haze.
-4. [ ] **Fast travel**: blur that grows with the distance crossed, a screen shake that scales with it (gentle, and a switch for it in the menu).
-5. [ ] **Looking and doing**: wider ranges for discovering and identifying, a survey HUD naming what the middle of the view rests on with its measures, more action keys.
-6. [ ] **Creatures reworked** to the standard of the manta ray: bodies with real silhouettes, skin patterns, eyes, movement through the whole body.
+1. [x] **Stars** worth flying to: a skin of convection cells that well up and drift, spots with dark hearts in two belts, bright faculae round them, darkening at the limb, prominences and flares standing off the edge, streamers in the corona; the roar of it close by.
+2. [x] **Moons** each a sight: four kinds (cratered with maria and rayed craters, ice with a cracked shell, volcanic with lava lakes and plumes over the limb, rust with canyons), named in the survey card. They are looked at from orbit; landing on them is still open (their size and the home sea in the land formula stand in the way).
+3. [x] **Lava and magma places**: lava seas of dark crust plates drifting on glowing seams, the scorched ground cracked into plates that glow near the shore, embers rising in the air over them. Still open: fountains and heat haze.
+4. [x] **Fast travel**: blur that grows with the distance crossed, a screen shake that scales with it (gentle, and a switch for it in the menu).
+5. [x] **Looking and doing**: things are told apart from 350 m (900 m with the close-up), a card over the label gives the measures of what the middle of the view rests on (body, plant, animal, house, being), and new keys: `F` scans at once, `X` stops, `G` goes down to the ground, `C` holds the close-up, `P` hides the writing, the wheel sets the speed.
+6. [x] **Creatures reworked**: deep chests and drawn-up bellies, muzzles, tapering necks, legs with knees, thighs and paws that lift as they step, tails that carry a wave, lizards that wind and sprawl, breathing; coats (stripes, spots, a dark back, scales, pale patches) over a pale belly, eyes with a glint, noses, shell plates, wool; ears, horns, tusks, crests and antlers; glowing kinds glow along their marks. Still open: bodies that lean with the slope, wings.
 
 ### Phase III — The simulation: beings, peoples, chronicles
 
@@ -43,12 +43,12 @@ One model with three layers that each tell the same history differently:
 
 Steps:
 
-1. [ ] **Languages**: each culture has sounds, word shapes and a lexicon of its own; everything on its planet has a name in it.
-2. [ ] **Resources**: what animals, plants and minerals yield (hide, bone, fibre, wood, ore, salt, gems); stores in buildings, loads carried by people.
-3. [ ] **Crafts**: items made from what is at hand at the people's age (a bone and stone sword, an iron scimitar, a goblet, a pot, a coffin, a musket), a few of them legendary, each with a maker and a story.
-4. [ ] **Beings**: figures in the settlements, each a person with a name, family, trade, tastes, feelings and a life from birth to death; they fetch water and food, work, travel and seek adventure.
-5. [ ] **The three chronicles**, read in the survey: the world's, each culture's, and that of the being you are looking at; a being can forge a name for what it discovers and share it, and the name spreads.
-6. [ ] **History you can see**: ruins, graves, monuments, battlefields, old roads; settlements sited and built as their culture would.
+1. [x] **Languages**: each culture has sounds, word shapes and a lexicon of its own; everything on its planet has a name in it.
+2. [x] **Resources**: what every animal, plant, mineral and insect yields (shown in the card and the survey); what lies in each town's stores; what a being carries is told in what it is doing.
+3. [x] **Crafts**: items made from what is at hand at the people's age (a bone and stone sword, an iron scimitar, a goblet, a pot, a coffin, a musket), a few of them legendary, each with a maker and a story.
+4. [x] **Beings**: each town is lived through year by year from its founding (births, weddings, trades handed down, works, journeys, wars, disasters, deaths), so everyone in it has parents, a clan, a temper, tastes, fears, a friend and sometimes someone they cannot forgive, and a mood that follows from the last years. They walk their settlements as figures in the robes of their people; look at one, or at a house, to meet who it is. Still open: figures that are seen doing what the card says they do (carrying, working), and time that moves on while you watch.
+5. [x] **The three chronicles**, read in the survey: the world's, each culture's, and that of the being you are looking at; a being can forge a name for what it discovers and share it, and the name spreads.
+6. [ ] **History you can see** (not built yet; the graves, wars and lost works are told but not drawn): ruins, graves, monuments, battlefields, old roads; settlements sited and built as their culture would.
 
 ---
 
