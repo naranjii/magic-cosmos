@@ -17,7 +17,7 @@ const SYS = 5e7, NLIST = 24;
 // B_ICE: share of the globe frozen from the poles (1: all of it). VOLC[i]: volcanism of body i (0-1)
 const B_X = 0, B_Y = 1, B_Z = 2, B_R = 3, B_T = 4, B_SEED = 5, B_PAL = 6, B_RING = 7, B_AMP = 8, B_SEA = 9, B_PAR = 10, B_OR = 11, B_PH = 12, B_SP = 13, B_IN = 14, B_ICE = 15;
 // ISLE[i]: body i has a realm of floating islands, crystals, mist and a belt over the sea where its map begins
-const CV = new Float64Array(16 * 4), CPO = new Float64Array(3), BODY = new Float64Array(16 * 16), VOLC = new Float64Array(16), ISLE = new Uint8Array(16), STARS = new Float64Array(27 * 6), TS = new Float64Array(6);
+const RS = new Float64Array(6), CV = new Float64Array(16 * 4), CPO = new Float64Array(3), BODY = new Float64Array(16 * 16), VOLC = new Float64Array(16), ISLE = new Uint8Array(16), STARS = new Float64Array(27 * 6), TS = new Float64Array(6);
 const SPC = new Float64Array(3), CAMU = new Float64Array(3), DIRU = new Float64Array(3), UPU = new Float64Array(3), VU = new Float64Array(3), PU = new Float64Array(3), MR = new Float64Array(9);
 let nBody = 0, bound = 1, npm = 0, sysX = 0, sysY = 0, sysZ = 0, sysT = 0, scx = 0, scy = 0, scz = 0;
 const HSUN = [-435218, 350980, -421176]; // the home sun: 700 km off, where the light at home has always come from
@@ -269,6 +269,18 @@ function fillSystem(ix, iy, iz) {
     if (h(110 + p) < 0.5) addBody(0, 0, 0, R * (0.06 + 0.08 * h(120 + p)), 3, p + 3, 0, 0, 0, 0, k, R * (ring ? 5 : 3.2), h(130 + p) * TAU, 0.03, 0.2);
   }
   addComets(ix, iy, iz);
+  // a rogue world: thrown out of some system long ago, it drifts far out between the stars, dark but for its own warmth
+  // (where this star stays clearly the nearest, so that coming near it makes this system the camera's; four tries)
+  if (h(180) < 0.35 && nBody < 16) for (let tr = 0; tr < 4; tr++) {
+    const u = h(181 + tr * 7) * 2 - 1, a = h(182 + tr * 7) * TAU, s = sqrt(1 - u * u), d = (0.22 + 0.12 * h(183 + tr * 7)) * SYS;
+    const x = scx + s * cos(a) * d, y = scy + u * d, z = scz + s * sin(a) * d; let ok = true;
+    for (let k = 0; k < 27 && ok; k++) {
+      if (k === 13) continue;
+      starOf(ix + k % 3 - 1, iy + (k / 3 | 0) % 3 - 1, iz + (k / 9 | 0) - 1, RS, 0);
+      if (RS[3] && 0.75 * hypot(x - RS[0], y - RS[1], z - RS[2]) < d) ok = false;
+    }
+    if (ok) { addBody(x, y, z, 4000 + 12000 * h(184), 7, 400 + (h(185) * 50 | 0), 3, 0, 1, 0.3, -1, 0, 0, 0, 0); break; }
+  }
 }
 // where every body of the current system is at time t
 function moveBodies(t) {
@@ -370,7 +382,7 @@ function universe(t) {
   if (np >= 0 && np !== bound && npm < (bound < 0 ? 3 : 0.8 * mb)) { hold(); attach(np, 1); here(); }
   else if (bound >= 0 && mb > 4) { hold(); attach(-1, 1); here(); }
   if (bound >= 0 && F[CY] > 0) nb = F[CY];
-  for (let i = 0, o = 0; i < nBody; i++, o += 16) if (i !== bound && BODY[o + 4] < 4) {
+  for (let i = 0, o = 0; i < nBody; i++, o += 16) if (i !== bound && (BODY[o + 4] < 4 || BODY[o + 4] === 7)) {
     const d = hypot(CAMU[0] - BODY[o], CAMU[1] - BODY[o + 1], CAMU[2] - BODY[o + 2]) - BODY[o + 3]; if (d < nb) nb = d;
   }
   // Between systems the speed grows with the distance to the nearest star; between galaxies with the distance to the
@@ -566,6 +578,11 @@ const howFar = (d) => d < 1e3 ? (d | 0) + ' m' : d < 1e6 ? (d / 1e3).toFixed(1) 
   : d < 1e10 ? (d / 1e7).toFixed(1) + ' light-years' : d < 1e13 ? ((d / 1e7) | 0).toLocaleString('en') + ' light-years' : d < 1e16 ? (d / 1e13).toFixed(2) + ' million light-years' : (d / 1e16).toFixed(2) + ' billion light-years';
 // 4 times a second, not in the frame loop: names the body nearest the middle of the view
 const HT = new Float64Array(4), BT = new Float64Array(4), TGT = new Float64Array(4);
+// the rogue world the camera is near ('' if none)
+function rogueNear() {
+  for (let i = 0, o = 0; i < nBody; i++, o += 16) if (BODY[o + 4] === 7 && hypot(CAMU[0] - BODY[o], CAMU[1] - BODY[o + 1], CAMU[2] - BODY[o + 2]) < 25 * BODY[o + 3]) return nameOf(sysX, sysY, sysZ, 20 + i);
+  return '';
+}
 const cometName = (i) => 'Comet ' + nameOf(sysX, sysY, sysZ, 20 + i);
 // the comet whose gas tail the camera is in ('' if none)
 function cometIn() {
@@ -593,7 +610,7 @@ function label() {
   for (let i = 0, o = 0; i < nBody; i++, o += 16) {
     const t = BODY[o + 4], home = !sysX && !sysY && !sysZ;
     if (t === 4) continue;
-    see(BODY[o], BODY[o + 1], BODY[o + 2], t === 6 ? BODY[o + 3] * 30 : BODY[o + 3], t === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9) + ', ' + KIND[sysT]) : t === 3 ? 'Moon' : t === 6 ? cometName(i)
+    see(BODY[o], BODY[o + 1], BODY[o + 2], t === 6 ? BODY[o + 3] * 30 : BODY[o + 3], t === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9) + ', ' + KIND[sysT]) : t === 3 ? 'Moon' : t === 6 ? cometName(i) : t === 7 ? nameOf(sysX, sysY, sysZ, 20 + i) + ', rogue world'
       : home && i === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + i) + ', ' + WORLD[BODY[o + 6]], i === bound && F[CY] < 0.3 * BODY[o + 3], 1, i, 0, 0);
   }
   const ix = round(CAMU[0] / SYS), iy = round(CAMU[1] / SYS), iz = round(CAMU[2] / SYS);

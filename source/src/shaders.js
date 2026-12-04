@@ -1054,7 +1054,7 @@ fn space(rd0: vec3f, full: bool, sv: vec3f) -> vec3f {
 // ---- the bodies: every sun, planet, moon and remnant near enough to matter, from the list in the uniforms
 // (g.bd, four vec4 each: place from the camera and radius; kind, seed, palette or colour, ring or beams; height of the
 // relief, sea level; where its light comes from). Kinds: 1 sun, 2 planet, 3 moon, 4 supernova shell, 5 only the ring
-// (of the planet the camera is on). Planets are coloured by the same formula their ground is made from.
+// (of the planet the camera is on), 6 comet (its third vec4: which way it moves, how awake it is), 7 rogue world. Planets are coloured by the same formula their ground is made from.
 const BAX = vec3f(.3162, .9487, 0.);
 const STC = array<vec3f, 4>(vec3f(1., .70, .36), vec3f(.42, .66, 1.), vec3f(1., .30, .10), vec3f(.85, .92, 1.));
 fn sunS(n: vec3f, rd: vec3f, k: i32) -> vec3f {
@@ -1099,7 +1099,7 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
   for (var i = 0; i < n; i++) {
     let P = g.bd[i * 4]; let Q = g.bd[i * 4 + 1]; let ty = i32(Q.x);
     let b = dot(P.xyz, rd);
-    if ((ty > 3 && ty != 6) || (b < 0. && dot(P.xyz, P.xyz) > P.w * P.w)) { continue; }
+    if ((ty > 3 && ty < 6) || (b < 0. && dot(P.xyz, P.xyz) > P.w * P.w)) { continue; }
     let dm = length(cross(P.xyz, rd));
     if (ty == 1 && b > 0.) {
       // a sun's corona; from far away a steady point of light to steer by
@@ -1122,6 +1122,13 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
     let p = rd * max(bt, 0.) - P.xyz; let nr = normalize(p); var bc = vec3f(0.);
     if (ty == 1) { bc = sunS(nr, rd, i32(Q.z)); }
     else if (ty == 6) { bc = moonS(nr, vec3f(.3, .28, .27), L) + vec3f(.5, .7, 1.) * pow(vN(nr * 5. + t * .3), 4.) * S.w * 2.; }
+    else if (ty == 7) {
+      // a rogue world: no sun, only the faint light of the stars round it and its own warmth glowing through cracks
+      let e = vN(nr * 6. + Q.y) * .6 + vN(nr * 19.) * .4;
+      let cr = ss(.05, .0, abs(vN(nr * 8. + Q.y * 3. + e) - .5)) * ss(.5, .75, vN(nr * 3. - Q.y));
+      bc = mix(vec3f(.02, .025, .04), vec3f(.07, .08, .1), e) * (.4 + .6 * sat(nr.y * .5 + .5)) + vec3f(1., .3, .07) * cr * (.35 + .15 * sin(t * .5 + Q.y))
+        + vec3f(.25, .35, .65) * pow(1. - sat(dot(nr, -rd)), 4.) * .3;
+    }
     else if (ty == 3) { bc = moonS(nr, mix(vec3f(.62, .58, .66), vec3f(.55, .8, .85), fract(Q.y * .37)), L); }
     else {
       var rs = 0.;
