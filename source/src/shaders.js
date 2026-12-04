@@ -317,11 +317,13 @@ fn airTau(ry: f32, d: f32) -> f32 {
 // the glow of the air along rd: thinner and bluer from high up, dark at night (dk = 0)
 fn hazeL(rd: vec3f, dk: f32) -> vec3f {
   let hz = hazeC(rd, g.sa.xyz) * mix(vec3f(1.), vec3f(.52, .46, .86) * mix(1., .8, ss(1200., 6000., g.cam.y)), ss(300., 900., g.cam.y)) * (.03 + .97 * dk);
-  return mix(hz, vec3f(dot(hz, vec3f(.3))) * .7, g.pl3.z * .75);
+  // under rain the air greys; in a dust storm it takes the colour of the dust
+  return mix(hz, mix(vec3f(dot(hz, vec3f(.3))) * .7, vec3f(.95, .6, .3) * dot(hz, vec3f(.4)), step(1.5, g.pl3.w)), g.pl3.z * .75);
 }
 fn fogD(c: vec3f, wp: vec3f, dk: f32) -> vec3f {
   let v = bend(wp) - g.cam.xyz; let d = length(v); let rd = v / d;
-  let T = exp(-airTau(rd.y, d));
+  // (a dust storm hides what is more than a few hundred metres off)
+  let T = exp(-airTau(rd.y, d) - d * .006 * g.pl3.z * step(1.5, g.pl3.w));
   return c * T + hazeL(rd, dk) * (1. - T);
 }
 fn ambA(p: vec3f, n: vec3f) -> vec3f {
@@ -1087,6 +1089,12 @@ fn planetC(n: vec3f, rd: vec3f, R: f32, sd: u32, amp: f32, sea: f32, pi: i32, L:
   c += vec3f(2., .5, .08) * volcF(xz, R, sd, v).y * .8;
   if (pi == 4) { c += vec3f(1.5, .35, .05) * ss(.04, .0, abs(vN(n * 13.) - .5)) * (1.1 - lit) * step(0., h); }
   c = mix(c, vec3f(.92, .93, 1.) * (lit * 1.5 + .03), cloudK(n) * select(1., .25, pi == 4));
+  // auroras, on worlds with a strong field: a ragged oval of light round each pole, on the night side
+  if (fract(f32(sd) * .618) < .45 && pi != 4) {
+    let lo = atan2(n.x, n.y); let wob = vN(vec3f(cos(lo) * 2., sin(lo) * 2., g.cam.w * .05 + f32(sd)));
+    let ov = exp(-pow((abs(n.z) - .9 - .05 * wob) / .016, 2.)) * .7;
+    c += mix(vec3f(.1, 1., .45), vec3f(.75, .2, .9), ss(.4, .8, vN(vec3f(cos(lo) * 5., sin(lo) * 5., g.cam.w * .1)))) * ov * (1. - lit) * (.4 + 1.2 * vN(vec3f(cos(lo) * 40., sin(lo) * 40., g.cam.w * .5)));
+  }
   return c + PALS[b + 8] * pow(1. - sat(dot(n, -rd)), 3.) * (.1 + lit) * 1.3 * air;
 }
 // how bright a comet's tail is along ray rd: it leaves the head P along a, bending by q towards its end, len long, w0
@@ -1214,7 +1222,7 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
   }
   for (var i = 0; i < n; i++) {
     let P = g.bd[i * 4]; let Q = g.bd[i * 4 + 1]; let ty = i32(Q.x);
-    if ((ty == 2 || ty == 5) && Q.w > .5) {
+    if ((ty == 2 || ty == 5 || ty == 3) && Q.w > .5) {
       // a ring, in the planet's shadow on the far side
       let dn = dot(rd, BAX); let tr = dot(P.xyz, BAX) / dn;
       if (tr > 0. && tr < bt) {
@@ -1222,7 +1230,8 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
         if (r < 2.5) {
           let L = g.bd[i * 4 + 3].xyz; let qs = dot(q, L); let b = i32(Q.z) * 9;
           let sh = select(1., ss(P.w * .93, P.w * 1.07, length(q - L * qs)), qs < 0.);
-          c = mix(c, mix(PALS[b + 5], PALS[b + 7], ss(1.4, 2.3, r)) * (.06 + sh) * .7, ringA(r) * (.55 + .35 * sin(r * 97.)) * ss(2.4, 2.2, r) * ss(0., .04, abs(dn)));
+          var rc = mix(PALS[b + 5], PALS[b + 7], ss(1.4, 2.3, r)); if (ty == 3) { rc = mix(vec3f(.75, .8, .9), vec3f(.9, .7, .5), fract(Q.y * .37)); }
+          c = mix(c, rc * (.06 + sh) * .7, ringA(r) * (.55 + .35 * sin(r * 97.)) * ss(2.4, 2.2, r) * ss(0., .04, abs(dn)));
         }
       }
     }
@@ -1233,6 +1242,16 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
       if (b > 0. && b < bt) {
         let dm = length(cross(P.xyz, rd)); let rc = P.w * (5. + 30. * act);
         c += vec3f(.75, .92, 1.) * (exp(-dm / rc * 2.5) * (.05 + 1.4 * act) + exp(-pow(dm / (b * px * 1.5), 2.)) * (.3 + 2.5 * act));
+      }
+      if (Q.w > .5) {
+        // a sungrazer has broken up: five pieces strung out behind and ahead along its path, each a small head of gas
+        for (var k = 0; k < 5; k++) {
+          let hk = h3(vec3f(f32(k), Q.y, 3.)); let B = P.xyz + S.xyz * (f32(k) - 2.2 + hk.x) * 5e4 + (hk - .5) * 1.2e4; let b2 = dot(B, rd);
+          if (b2 > 0. && b2 < bt) {
+            let d2 = length(cross(B, rd));
+            c += vec3f(.8, .92, 1.) * (exp(-d2 / (P.w * (3. + 14. * act))) * (.05 + 1.1 * act) + exp(-pow(d2 / (b2 * px * 1.3), 2.)) * (.3 + 2. * act)) * (.4 + .6 * hk.y);
+          }
+        }
       }
       if (act > .01) {
         c += vec3f(.3, .6, 1.4) * act * .8 * ctail(rd, P.xyz, -L, vec3f(0.), 7e5 * act, 3000., .06, bt, Q.y);
@@ -1326,6 +1345,20 @@ fn sky(y0: f32, rd: vec3f, full: bool) -> vec3f {
   let T = skyT(y0, rd.y); let dk = dayK(g.sa.y); let sv = mix(T, pow(T, 6.), dk); let rs = toSpace(rd);
   let sp = bodies(rs, space(rs, full, vec3f(sv, sv * max(ss(450., 2600., y0), .5 * (1. - dk)), mix(1., .3, ss(700., 4000., y0)))), 2. * g.up.w * g.res.w, 1e30);
   var c = sp;
+  // auroras, on worlds with a strong field: by night near the poles, curtains of light high up, green below and
+  // violet above, their rays flickering (three sheets of them, one over the other, give the curtains their height)
+  if (g.pl.x > 1. && rd.y > .02 && y0 < 4e4 && fract(g.pl.y * .618) < .45 && g.pl.w != 4.) {
+    let k = (1. - dk) * ss(.74, .9, abs(sin(g.cam.z / g.pl.x)));
+    if (k > .01) {
+      let tm = g.cam.w; var au = vec3f(0.);
+      for (var j = 0; j < 3; j++) {
+        let p = rd.xz / (rd.y + .1 + .07 * f32(j)); let w = vN(vec3f(p * .6, tm * .03));
+        let cu = pow(sat(1. - abs(vN(vec3f(p.x * 1.1 + w * 2.5, p.y * .35, tm * .02)) - .5) * 6.), 2.);
+        au += mix(vec3f(.08, 1., .4), vec3f(.65, .15, .85), f32(j) * .5) * cu * (.35 + .65 * vN(vec3f(p.x * 26., p.y * 5., tm * .5))) * (1. - .25 * f32(j));
+      }
+      c += au * k * 1.5 * ss(.02, .2, rd.y);
+    }
+  }
   if (g.bn.z > 0. && rd.y > .01 && y0 < 1450.) {
     // a deck 1.5 km up: where the ray meets it, back on the flat map, the weather says how much cloud there is
     let R = g.pl.x; let r0 = R + max(y0, 0.); let q = rd * shell(r0, rd.y, 1500.).y + vec3f(0., r0, 0.); let hz = max(length(q.xz), 1e-3);
@@ -1978,21 +2011,22 @@ fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
 }
 // rain (or snow) in a box around the camera, as much of it as g.pl3.z says (the draw count). Streaks along the fall
 @vertex fn vsRain(@builtin(vertex_index) vi: u32, @location(0) a: vec4f) -> VO {
-  var o: VO; let q = quad(vi); let t = g.cam.w; let sn = g.pl3.w; let B = 34.;
-  let fall = mix(11., 1.4, sn); let wind = vec3f(1.8, 0., 1.) * mix(1., .4, sn);
+  var o: VO; let q = quad(vi); let t = g.cam.w; let du = step(1.5, g.pl3.w); let sn = min(g.pl3.w, 1.); let B = 34.;
+  // (dust: grains like snow's, driven flat and fast by the wind)
+  let fall = mix(mix(11., 1.4, sn), .6, du); let wind = vec3f(1.8, 0., 1.) * mix(mix(1., .4, sn), 9., du);
   var p = a.xyz * B + (wind - vec3f(0., fall, 0.)) * t + sn * .5 * vec3f(sin(t * .7 + a.x * 40.), 0., cos(t * .6 + a.z * 40.));
   p = g.cam.xyz + (fract((p - g.cam.xyz) / B + .5) - .5) * B;
   let v = p - g.cam.xyz; let d = max(length(v), .01);
   let dir = normalize(wind - vec3f(0., fall, 0.)); let side = normalize(cross(dir, v / d));
   let w = p + mix(dir * q.y * .42 + side * q.x * max(.006, d * .0008), (g.right.xyz * q.x + g.up.xyz * q.y) * max(.035, d * .0013), sn);
   o.cp = g.vp * vec4f(bend(w), 1.); o.uv = q; o.wp = p;
-  o.pr = vec4f(ss(B * .5, B * .3, d) * ss(1.5, 5., d) * (1. - step(p.y, 0.)), sn, 0., 0.);
+  o.pr = vec4f(ss(B * .5, B * .3, d) * ss(1.5, 5., d) * (1. - step(p.y, 0.)), sn, du, 0.);
   return o;
 }
 @fragment fn fsRain(i: VO) -> @location(0) vec4f {
   let r = mix(abs(i.uv.x), length(i.uv), i.pr.y);
   let L = (ambA(vec3f(0.), vec3f(0., 1., 0.)) + SUNA * .15) * (.1 + .9 * dayK(g.sa.y));
-  return vec4f(mix(vec3f(.5, .56, .62) * .09, vec3f(.7), i.pr.y) * L * ss(1., .1, r) * i.pr.x, 0.);
+  return vec4f(mix(mix(vec3f(.5, .56, .62) * .09, vec3f(.7), i.pr.y), vec3f(.75, .45, .2) * .35, i.pr.z) * L * ss(1., .1, r) * i.pr.x, 0.);
 }
 // Plumes: 160 sprites for each emitter in g.gy. A geyser erupts for about 9 s every 40-60 s, a jet of water and a
 // cloud of steam that drifts off; a volcano always smokes and throws up embers.

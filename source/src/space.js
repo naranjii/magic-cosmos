@@ -224,8 +224,10 @@ function addBody(x, y, z, R, type, seed, pal, ring, amp, sea, par, orr, ph, sp, 
 function addComets(ix, iy, iz) {
   const h = (k) => hash3(ix, iy, iz, k), nc = 1 + (h(150) * 2.99 | 0), rs = BODY[3];
   for (let c = 0; c < nc && nBody < 16; c++) {
-    const e = 0.55 + 0.27 * h(154 + c), a = max(5e5 + 1.5e6 * h(151 + c), rs * 6 / (1 - e));
-    addBody(0, 0, 0, 500 + 1000 * h(157 + c), 6, 300 + c, 0, 0, e, h(160 + c) * TAU, -2, a, h(163 + c) * TAU, TAU / (1500 + 2500 * h(166 + c)) * (h(169 + c) < 0.5 ? -1 : 1), (h(172 + c) - 0.5) * 1.6);
+    // one in six grazes its star: it passes two radii from it, and has broken into a string of pieces (ring: 1)
+    const gz = h(175 + c) < 0.17, a0 = 5e5 + 1.5e6 * h(151 + c);
+    const e = gz ? 1 - rs * 2.2 / a0 : 0.55 + 0.27 * h(154 + c), a = gz ? a0 : max(a0, rs * 6 / (1 - e));
+    addBody(0, 0, 0, 500 + 1000 * h(157 + c), 6, 300 + c, 0, gz ? 1 : 0, e, h(160 + c) * TAU, -2, a, h(163 + c) * TAU, TAU / (1500 + 2500 * h(166 + c)) * (h(169 + c) < 0.5 ? -1 : 1), (h(172 + c) - 0.5) * 1.6);
   }
 }
 // where on its orbit comet o is at eccentric anomaly E (into CPO, from the system's centre)
@@ -272,7 +274,7 @@ function fillSystem(ix, iy, iz) {
     const k = addBody(0, 0, 0, R, 2, 100 + p * 13 + (h(40 + p) * 9 | 0), pal, ring,
       (0.5 + h(70 + p)) * min(1.1, 0.2 + R / 9000), sea, par, orr, h(90 + p) * TAU, (h(95 + p) < 0.5 ? -40 : 40) / sqrt(orr) / sqrt(orr) * 6, (h(100 + p) - 0.5) * 0.3,
       ice, pal === 4 ? 1 : vu < 0.45 ? 0.15 + 0.7 * h(141 + p) : 0);
-    if (h(110 + p) < 0.5) addBody(0, 0, 0, R * (0.06 + 0.08 * h(120 + p)), 3, p + 3, 0, 0, 0, 0, k, R * (ring ? 5 : 3.2), h(130 + p) * TAU, 0.03, 0.2);
+    if (h(110 + p) < 0.5) addBody(0, 0, 0, R * (0.06 + 0.08 * h(120 + p)), 3, p + 3, 0, !ring && h(135 + p) < 0.22 ? 1 : 0, 0, 0, k, R * (ring ? 5 : 3.2), h(130 + p) * TAU, 0.03, 0.2);
   }
   addComets(ix, iy, iz);
   // Ruins, rare: what someone built here and left. Round a plain sun, a ringworld broken into arcs (0) or a shell begun
@@ -308,7 +310,7 @@ function moveBodies(t) {
     if (BODY[o + 4] === 6) {
       // Kepler's equation, a few rounds; then which way it moves and how awake it is (the nearer the star, the more)
       const M = BODY[o + 12] + BODY[o + 13] * t, e = BODY[o + 8]; let E = M;
-      for (let k = 0; k < 6; k++) E = M + e * sin(E);
+      for (let k = 0; k < (e > 0.9 ? 30 : 6); k++) E -= (E - e * sin(E) - M) / (1 - e * cos(E));
       cometPos(o, E); const px = CPO[0], py = CPO[1], pz = CPO[2]; cometPos(o, E + 1e-3 * Math.sign(BODY[o + 13]));
       const vx = CPO[0] - px, vy = CPO[1] - py, vz = CPO[2] - pz, vl = hypot(vx, vy, vz) || 1, r = hypot(px, py, pz);
       BODY[o] = scx + px; BODY[o + 1] = scy + py; BODY[o + 2] = scz + pz;
@@ -481,7 +483,7 @@ function spaceUniforms(m) {
     m[72] = MR[0] * lx + MR[3] * ly + MR[6] * lz; m[73] = MR[1] * lx + MR[4] * ly + MR[7] * lz; m[74] = MR[2] * lx + MR[5] * ly + MR[8] * lz;
     m[76] = BODY[o + 3]; m[77] = BODY[o + 5]; m[78] = BODY[o + 8]; m[79] = pal;
     m[80] = lx; m[81] = ly; m[82] = lz; m[83] = BODY[o + 9];
-    m[88] = BODY[o + 15]; m[89] = VOLC[bound]; m[90] = rainAt(); m[91] = frozenAt(F[CZ], BODY[o + 3], BODY[o + 15]) ? 1 : 0;
+    m[88] = BODY[o + 15]; m[89] = VOLC[bound]; m[90] = rainAt(); m[91] = frozenAt(F[CZ], BODY[o + 3], BODY[o + 15]) ? 1 : pal === 2 ? 2 : 0;
   }
   for (let i = 0; i < 32; i++) m[480 + i] = GY[i];
   m[84] = WTINT[pal * 4]; m[85] = WTINT[pal * 4 + 1]; m[86] = WTINT[pal * 4 + 2]; m[87] = WTINT[pal * 4 + 3];
@@ -609,7 +611,7 @@ function ruinNear() {
   for (let i = 0, o = 0; i < nBody; i++, o += 16) if (BODY[o + 4] === 8 && hypot(CAMU[0] - BODY[o], CAMU[1] - BODY[o + 1], CAMU[2] - BODY[o + 2]) < 3 * BODY[o + 3]) return ruinName(i);
   return '';
 }
-const cometName = (i) => 'Comet ' + nameOf(sysX, sysY, sysZ, 20 + i);
+const cometName = (i) => (BODY[i * 16 + 7] ? 'Sungrazer ' : 'Comet ') + nameOf(sysX, sysY, sysZ, 20 + i);
 // the comet whose gas tail the camera is in ('' if none)
 function cometIn() {
   for (let i = 0, o = 0; i < nBody; i++, o += 16) {

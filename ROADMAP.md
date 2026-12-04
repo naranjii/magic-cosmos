@@ -6,6 +6,52 @@ The rule for everything added to planets: **a planet picks from a catalogue by i
 
 ---
 
+## The building order
+
+Three phases, each a list of steps that end in something to look at. A step is ticked here when it is built.
+
+### Phase I — What the roadmap still lacks
+
+Everything below that is marked "left for later" or only an idea, in this order:
+
+1. [x] **Ringed moons**, and comets that graze their star and break up.
+2. [x] **Auroras** on worlds with strong fields, from space and from the ground; **dust storms** on desert worlds.
+3. [ ] **Derelict ships** in orbit.
+4. [ ] **Wormholes** (Goal XI): pairs of mouths, the far sky seen through them, flying through.
+5. [ ] **Sound** for rain, geysers, volcanoes and the open sky of space.
+6. [ ] **The logbook holds discoveries** and places marked by hand.
+7. [ ] **Ground**: grass, rain seen from afar, rings on the water where rain falls.
+
+What is left of Goals VII and VIII (the people themselves, culture, the chronicle) is Phase III.
+
+### Phase II — Beauty and feel
+
+1. [ ] **Stars** worth flying to: granules, spots, prominences and flares, each kind of star its own sight.
+2. [ ] **Moons** worth landing on: maria, rayed craters, rilles, ice moons with cracked shells, volcanic moons.
+3. [ ] **Lava and magma places**: flowing crust plates, glowing rivers, fountains, heat haze.
+4. [ ] **Fast travel**: blur that grows with the distance crossed, a screen shake that scales with it (gentle, and a switch for it in the menu).
+5. [ ] **Looking and doing**: wider ranges for discovering and identifying, a survey HUD naming what the middle of the view rests on with its measures, more action keys.
+6. [ ] **Creatures reworked** to the standard of the manta ray: bodies with real silhouettes, skin patterns, eyes, movement through the whole body.
+
+### Phase III — The simulation: beings, peoples, chronicles
+
+One model with three layers that each tell the same history differently:
+
+- **The world's chronicle** tells what happened (the truth): eruptions, floods, droughts, foundings, wars, discoveries.
+- **A culture's chronicle** tells what its people believe happened, in its own language, with its own names for places, animals, plants and minerals.
+- **A being's chronicle** is one life: born, family, acquaintances, tastes and feelings, work, fear and courage, what it made, what it found and named, how it died.
+
+Steps:
+
+1. [ ] **Languages**: each culture has sounds, word shapes and a lexicon of its own; everything on its planet has a name in it.
+2. [ ] **Resources**: what animals, plants and minerals yield (hide, bone, fibre, wood, ore, salt, gems); stores in buildings, loads carried by people.
+3. [ ] **Crafts**: items made from what is at hand at the people's age (a bone and stone sword, an iron scimitar, a goblet, a pot, a coffin, a musket), a few of them legendary, each with a maker and a story.
+4. [ ] **Beings**: figures in the settlements, each a person with a name, family, trade, tastes, feelings and a life from birth to death; they fetch water and food, work, travel and seek adventure.
+5. [ ] **The three chronicles**, read in the survey: the world's, each culture's, and that of the being you are looking at; a being can forge a name for what it discovers and share it, and the name spreads.
+6. [ ] **History you can see**: ruins, graves, monuments, battlefields, old roads; settlements sited and built as their culture would.
+
+---
+
 ## Goal IV — Water and geology *(built)*
 
 - **Every lake and sea can be swum in**, down to its bed: sand on the flat, rock on the steep, weed meadows in the shallows, light shafts and caustics, fish schools in the deeper ones.
