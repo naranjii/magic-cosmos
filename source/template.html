@@ -119,6 +119,9 @@ svg { width: 1.5em; height: 1.5em; fill: currentColor; }
 #lb:empty, body:not(.g) #lb { display: none; }
 #lb > b { display: block; font-size: 1.3em; letter-spacing: .08em; }
 #lb > small, #lb li small { display: block; opacity: .7; }
+#lb nav { display: flex; gap: .3em; margin: .6em 0 0; }
+#lb nav i { font-style: normal; padding: .15em .6em; border-radius: 1em; box-shadow: inset 0 0 0 1px #d6b8ff44; opacity: .75; }
+#lb nav i.on { background: #d6b8ff; color: #1a0d33; opacity: 1; }
 #lb ol { margin: .7em 0 0; padding: 0; list-style: none; }
 #lb li { padding: .3em .5em; border-radius: .4em; }
 #lb li.on { background: #d6b8ff; color: #1a0d33; }
@@ -189,6 +192,7 @@ body:not(.g) #t { display: none; }
           <i><b>O</b></i>Orbits
           <i><b>N</b></i>Far map
           <i><b>L</b></i>Logbook
+          <i><b>K</b></i>Mark this place
         </p>
       </div>
       <p id=h>Hold to move forward · slide to steer · second finger to go faster</p>

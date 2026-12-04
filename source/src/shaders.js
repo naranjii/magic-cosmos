@@ -1433,9 +1433,21 @@ fn sky(y0: f32, rd: vec3f, full: bool) -> vec3f {
   return c * T + hazeL(rd, dk) * (1. - T);
 }
 // the sea and every lake seen from above: the sky mirrored in dark water. s, sw: wave slopes sampled by the caller
+// rings on the water where rain falls: in each cell of two grids a drop lands now and then, and a ring runs out from it
+fn rings(p: vec2f) -> vec2f {
+  var o = vec2f(0.);
+  for (var l = 0; l < 2; l++) {
+    let q = p * (1.1 + .6 * f32(l)) + f32(l) * 17.3; let h = h3(vec3f(floor(q), f32(l)));
+    let ph = fract(g.cam.w * (.8 + .5 * h.z) + h.x * 7.); let v = fract(q) - .5 - (h.xy - .5) * .5; let d = max(length(v), 1e-3);
+    o += v / d * sin((d - ph * .45) * 55.) * exp(-pow((d - ph * .45) / .05, 2.)) * (1. - ph);
+  }
+  return o;
+}
 fn seaTop(wp: vec3f, s: vec2f, sw: vec2f) -> vec3f {
   let V = normalize(wp - g.cam.xyz); let L = sunAt(wp); let dk = dayK(L.y);
-  let nu = normalize(vec3f(-s.x * .5 - sw.x * .16, 1., -s.y * .5 - sw.y * .16));
+  var rr = vec2f(0.); let rk = g.pl3.z * step(g.pl3.w, .5) * ss(70., 25., length(wp - g.cam.xyz));
+  if (rk > .01) { rr = rings(wp.xz) * rk * .9; }
+  let nu = normalize(vec3f(-s.x * .5 - sw.x * .16 + rr.x, 1., -s.y * .5 - sw.y * .16 + rr.y));
   var R = reflect(V, nu); R.y = abs(R.y) + .02; R = normalize(R);
   let fr = .05 + .95 * pow(1. - sat(dot(-V, nu)), 4.);
   let pb = i32(g.pl.w) * 9;
@@ -2100,7 +2112,7 @@ struct PO { @builtin(position) cp: vec4f, @location(0) uv: vec2f, @location(1) @
   let wind = vec3f(1., 0., .5); let dk = dayK(g.sa.y); let lt = SUNA * dk * .45 + vec3f(.06, .06, .08);
   var p = e.xyz; var sz = 1.; var col = vec4f(0.);
   if (e.w < 1.) {
-    let per = 40. + 20. * hs(sd); let ph = (t + sd * 13.) % per; let on = ss(0., 1.2, ph) * ss(9.5, 7., ph);
+    let per = 40. + 20. * fract(sd * .317); let ph = (t + sd * 13.) % per; let on = ss(0., 1.2, ph) * ss(9.5, 7., ph);
     if (k < 90.) {
       let lf = fract(t * .5 + h1); let tt = lf * 2.6; let v0 = (20. + 12. * h2) * on;
       p += vec3f((h2 - .5) * 2.4 * tt, max(v0 * tt - 4.9 * tt * tt, 0.), (h3 - .5) * 2.4 * tt);

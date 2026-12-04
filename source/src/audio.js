@@ -4,7 +4,9 @@
 // A fixed Web Audio graph, built on the first click / key / touch and driven by a 10 Hz timer, not the frame loop.
 // Layers: rumble, surface wash, water rush / wind (follows camera speed), drone, bubbles, chimes and distant whale
 // calls. Above the water the rumble and the bubbles fall away, the rush becomes wind, and in space a high shimmer
-// comes in and the chimes ring higher and more often.
+// comes in and the chimes ring higher and more often. On the ground: rain (or the wind of a dust storm), the hiss of a
+// geyser while it erupts and the rumble of a volcano, each by how near it is. In space: the roar of a star close by,
+// the ticking of a pulsar's beams and the hum of a wormhole's mouth.
 let AC, OUT, muted = false;
 const VOL = 0.78; // master level: about -18.5 LUFS, peaks near -5.5 dBFS
 function mkSound(ac) {
@@ -32,6 +34,11 @@ function mkSound(ac) {
   const pad = G(1, out, G(1.5, wet)), high = G(0, out, G(2.5, wet));
   [587.33, 880, 1174.66, 1760].forEach((f, i) => { const g = G(0.007 - i * 0.0012, high); N(OscillatorNode, { frequency: f }, g); N(OscillatorNode, { frequency: f + rr(0.2, 0.7) }, g); });
   [73.42, 110, 164.81, 246.94, 369.99].forEach((f, i) => { const g = G(0.022 - i * 0.003, pad); N(OscillatorNode, { frequency: f }, g); N(OscillatorNode, { frequency: f + rr(0.03, 0.11) }, g); });
+  // weather, the ground's fires and the bodies of space: the same noise again, filtered, each with a level of its own
+  const rain = G(0, out), dust = G(0, out), dustF = BQ('bandpass', 420, 2.5, dust), gey = G(0, out, G(0.4, wet)), volc = G(0, out), star = G(0, out), hum = G(0, out, G(1, wet));
+  src(2.9, BQ('highpass', 2200, 0.5, rain)); src(1.7, dustF); lfo(0.13, 160, dustF.frequency); lfo(0.31, 90, dustF.frequency);
+  src(2.1, BQ('bandpass', 1500, 0.7, gey)); src(0.5, BQ('lowpass', 60, 0.7, volc)); src(0.8, BQ('lowpass', 240, 0.5, star)); lfo(0.21, 0.3, star.gain);
+  [55, 82.6, 110.4].forEach((f) => N(OscillatorNode, { frequency: f }, G(0.03, hum)));
   // pooled voices: oscillator -> envelope -> pan -> dry + reverb
   const pool = (n, send, type) => Array.from({ length: n }, () => { const p = N(StereoPannerNode, {}, out, G(send, wet)), g = G(0, p); return { p, g, o: N(OscillatorNode, { type }, g) }; });
   const bub = pool(4, 0.12), chime = pool(3, 1.2), whale = pool(2, 2, 'triangle');
@@ -43,7 +50,7 @@ function mkSound(ac) {
     g.setValueAtTime(0, t); g.linearRampToValueAtTime(vol, t + att); g.setTargetAtTime(0, t + att, (dur - att) / 5);
   };
   const NOTES = [0, 2, 5, 7, 9, 12, 14, 17, 19]; // D major pentatonic, in semitones above A4
-  let lt = ac.currentTime, tB = lt + 1.5, tC = lt + 5, tW = lt + 12, lx = F[CX], ly = F[CY], lz = F[CZ];
+  let lt = ac.currentTime, tB = lt + 1.5, tC = lt + 5, tW = lt + 12, tP = 0, lx = F[CX], ly = F[CY], lz = F[CZ];
   out.gain.setTargetAtTime(VOL, lt, 1);
   return () => {
     const now = ac.currentTime, t = now + 0.05, dt = now - lt;
@@ -55,6 +62,28 @@ function mkSound(ac) {
     rush.gain.setTargetAtTime(0.5 * pow(min(v, 1), 1.2) * (1 - 0.6 * spc) + 0.1 * air * (1 - spc), t, 0.3); rushF.frequency.setTargetAtTime(220 + v * 364 * (1 + air), t, 0.3);
     const s = ly < 0 ? clamp(1 + ly / 30, 0, 1) : clamp(1 - ly / 70, 0, 1); wash.gain.setTargetAtTime((ly < 0 ? 0.25 : 0) + 0.55 * s * s, t, 0.5);
     deep.gain.setTargetAtTime(1 - 0.85 * air, t, 0.6); high.gain.setTargetAtTime(0.2 * air + 0.8 * spc, t, 1);
+    // rain, muffled under water; on a desert world the howl of the dust
+    const rn = bound < 0 ? 0 : UB[90] * (ly < 0 ? 0.15 : 1), du = UB[91] === 2;
+    rain.gain.setTargetAtTime(du ? 0 : 0.9 * rn, t, 0.8); dust.gain.setTargetAtTime(du ? 1.6 * rn : 0, t, 0.8);
+    // the nearest geyser, while it erupts (the same clock as its plume in the shader), and the nearest volcano
+    let gk = 0, vk = 0;
+    if (bound >= 0) for (let i = 0; i < 8; i++) {
+      const w = GY[i * 4 + 3]; if (w < 0) continue;
+      const d = hypot(GY[i * 4] - lx, GY[i * 4 + 1] - ly, GY[i * 4 + 2] - lz);
+      if (w >= 1) vk = max(vk, pow(clamp(1 - d / 5000, 0, 1), 2));
+      else { const sd = (w % 1) * 100, per = 40 + 20 * ((sd * 0.317) % 1), ph = (F[TIME] + sd * 13) % per; gk = max(gk, sstep(0, 1.2, ph) * sstep(9.5, 7, ph) * pow(clamp(1 - d / 400, 0, 1), 2)); }
+    }
+    gey.gain.setTargetAtTime(1.2 * gk, t, 0.15); volc.gain.setTargetAtTime(1.1 * vk, t, 0.8);
+    // in space: a star close by roars, a wormhole hums, a pulsar ticks as its beams come round
+    let sk = 0, hk = 0, pk = 0;
+    for (let i = 0, o = 0; i < nBody; i++, o += 16) {
+      const ty = BODY[o + 4]; if (ty !== 1 && ty !== 10) continue;
+      const m = hypot(CAMU[0] - BODY[o], CAMU[1] - BODY[o + 1], CAMU[2] - BODY[o + 2]) / BODY[o + 3];
+      if (ty === 10) hk = max(hk, clamp(1 - m / 12, 0, 1));
+      else { sk = max(sk, pow(clamp(1 - (m - 1) / 40, 0, 1), 2)); if (BODY[o + 7] === 2) pk = clamp(1 - m / 400, 0, 1); }
+    }
+    star.gain.setTargetAtTime(0.9 * sk, t, 0.6); hum.gain.setTargetAtTime(hk * hk, t, 0.4);
+    if (pk > 0 && t > tP) { play(bub, t, 140, 50, 0.09, 0.12 * pk, 0.002); tP = t + TAU / 14; }
     if (ly > 0) tB = t + 1;
     if (t > tB) { // a burst of 1-6 bubbles: short rising blips, smaller bubbles higher and shorter
       let tt = t;

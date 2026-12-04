@@ -5,7 +5,8 @@
 //   T             travel to what the middle of the view rests on: a place on the ground, a planet, a moon, a star
 //   O             the orbits of the system drawn over the view, where they really are
 //   N             the far map: from the system out to the cosmic web; pick a star there and travel to it
-//   L             the logbook: every place travelled to, to go back to
+//   L             the logbook: every place travelled to, marked or where something was discovered, to go back to
+//   K             marks the place the camera is at in the logbook
 // Runs after main.js (its top level runs once main.js has set everything up and before the first frame).
 var mB = 0, mZ = 0;
 const AP = new Float64Array(4), APS = new Float64Array(6), APS2 = new Float64Array(16), PJ = new Float64Array(3), PH = new Float64Array(4);
@@ -39,8 +40,10 @@ function navKey(e, v) {
   if (v && AP[0] && /^Key[WASDQE]$/.test(c)) AP[0] = 0; // steering takes over again
   if (!v || e.repeat) return false;
   if (c === 'KeyL') { lbOn = !lbOn; lbSel = 0; logShow(); return true; }
-  if (lbOn && (c === 'ArrowUp' || c === 'ArrowDown')) { lbSel = clamp(lbSel + (c === 'ArrowUp' ? -1 : 1), 0, max(LOG.length - 1, 0)); logShow(); return true; }
-  if (lbOn && (c === 'Enter' || c === 'KeyT')) { if (LOG.length) logGo(LOG[lbSel]); lbOn = false; logShow(); return true; }
+  if (c === 'KeyK') { logMark('m', 'Mark ' + (LOG.reduce((a, e) => max(a, e.c === 'm' ? parseInt(e.n.slice(5)) : 0), 0) + 1)); toast('◆ Marked in the logbook: ' + LOG[0].n); return true; }
+  if (lbOn && (c === 'ArrowUp' || c === 'ArrowDown')) { lbSel = clamp(lbSel + (c === 'ArrowUp' ? -1 : 1), 0, max(logList().length - 1, 0)); logShow(); return true; }
+  if (lbOn && (c === 'ArrowLeft' || c === 'ArrowRight')) { lbF = (lbF + (c === 'ArrowLeft' ? 3 : 1)) % 4; lbSel = 0; logShow(); return true; }
+  if (lbOn && (c === 'Enter' || c === 'KeyT')) { const l = logList(); if (l.length) logGo(l[lbSel]); lbOn = false; logShow(); return true; }
   if (c === 'KeyT') { travel(); return true; }
   if (c === 'KeyO') { ovOn = !ovOn; return true; }
   if (c === 'KeyN') { openMap(); return true; }
@@ -112,19 +115,37 @@ function pilot(dt) {
 // ---------------------------------------------------------------- the logbook (L)
 // Every place travelled to is written down, newest first, and kept in the browser: its name, how far from home it is,
 // and what travel needs to go back (a place on a planet or a body of a system is gone back to by way of its star).
-// Up and down pick one, Enter or T travels there, L closes.
+// Up and down pick one, Enter or T travels there, L closes. K marks where the camera is; a discovery is written down
+// with where it was made. Left and right show all of it, or only the places, the marks or the discoveries.
 const LOG = (() => { try { return JSON.parse(localStorage.cosmosLog || '[]'); } catch { return []; } })();
-let lbOn = false, lbSel = 0, lbNext = null;
+let lbOn = false, lbSel = 0, lbNext = null, lbF = 0;
+const LBF = ['All', 'Places', 'Marks', 'Discoveries'], LBC = [0, undefined, 'm', 'd'];
+const logList = () => lbF ? LOG.filter((e) => e.c === LBC[lbF]) : LOG;
+// writes e down (at the top; an older entry of the same name goes), with the time
+function logPut(e) {
+  const i = LOG.findIndex((x) => x.n === e.n); if (i >= 0) LOG.splice(i, 1);
+  e.t = Date.now(); LOG.unshift(e); if (LOG.length > 120) LOG.length = 120;
+  try { localStorage.cosmosLog = JSON.stringify(LOG); } catch { }
+  if (lbOn) logShow();
+}
+// writes down where the camera is, as a mark (c: 'm') or a discovery ('d'): low over a planet the spot on its ground,
+// else the body of this system nearest to it
+function logMark(c, name) {
+  here(); let b = bound, k;
+  if (bound >= 0 && F[CY] < 0.3 * RB()) k = [3, F[CX], F[CZ], 0];
+  else {
+    let bd = 1e30;
+    for (let i = 0, o = 0; i < nBody; i++, o += 16) if (BODY[o + 4] !== 4) { const d = hypot(CAMU[0] - BODY[o], CAMU[1] - BODY[o + 1], CAMU[2] - BODY[o + 2]) - BODY[o + 3]; if (d < bd) { bd = d; b = i; } }
+    k = [1, b, 0, 0];
+  }
+  logPut({ n: name + (k[0] === 3 ? ' on ' : ' near ') + bodyName(b), c, k, s: sysKey(), b, d: hypot(CAMU[0], CAMU[1], CAMU[2]) });
+}
 // on arriving with travel of kind k: writes it down; the second leg of a way back, if this was the first
 function logArrive(k) {
   if (lbNext && k === 2) { const e = lbNext; lbNext = null; return e; }
   lbNext = null; here();
   const n = k === 3 && !apName.includes(' on ') ? apName.replace(/^t/, 'T') + ' on ' + bodyName(bound) : apName;
-  const i = LOG.findIndex((e) => e.n === n); if (i >= 0) LOG.splice(i, 1);
-  LOG.unshift({ n, k: Array.from(AP), s: sysKey(), b: k === 3 ? bound : AP[1], d: hypot(CAMU[0], CAMU[1], CAMU[2]) });
-  if (LOG.length > 60) LOG.length = 60;
-  try { localStorage.cosmosLog = JSON.stringify(LOG); } catch { }
-  if (lbOn) logShow();
+  logPut({ n, k: Array.from(AP), s: sysKey(), b: k === 3 ? bound : AP[1], d: hypot(CAMU[0], CAMU[1], CAMU[2]) });
   return null;
 }
 function logGo(e) {
@@ -135,9 +156,10 @@ function logGo(e) {
 function logShow() {
   const el = $('lb');
   if (!lbOn) { el.textContent = ''; return; }
-  el.innerHTML = '<b>Logbook</b><small>↑ ↓ pick · Enter travels · L closes</small>' + (LOG.length
-    ? '<ol>' + LOG.map((e, i) => `<li${i === lbSel ? ' class=on' : ''}>${e.n}<small>${e.s === '0,0,0' ? 'in the home system' : howFar(e.d) + ' from home'}</small></li>`).join('') + '</ol>'
-    : '<p>Nothing yet. Travel somewhere with T and it is written here.</p>');
+  const l = logList(), ago = (t) => { const m = (Date.now() - t) / 6e4; return m < 1 ? 'just now' : m < 60 ? (m | 0) + ' min ago' : m < 1440 ? (m / 60 | 0) + ' h ago' : (m / 1440 | 0) + ' d ago'; };
+  el.innerHTML = '<b>Logbook</b><small>↑ ↓ pick · Enter travels · K marks · L closes</small><nav>' + LBF.map((f, i) => `<i${i === lbF ? ' class=on' : ''}>${f}</i>`).join('') + '</nav>' + (l.length
+    ? '<ol>' + l.map((e, i) => `<li${i === lbSel ? ' class=on' : ''}>${e.c === 'm' ? '◆ ' : e.c === 'd' ? '✦ ' : ''}${e.n}<small>${e.s === '0,0,0' ? 'in the home system' : howFar(e.d) + ' from home'}${e.t ? ' · ' + ago(e.t) : ''}</small></li>`).join('') + '</ol>'
+    : '<p>Nothing here yet. Travel somewhere with T, mark a place with K, or hold the view on something unknown.</p>');
   el.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
 }
 
@@ -212,7 +234,7 @@ const toast = (s) => { $('y').textContent = s; $('y').className = 'on'; toastT =
 function sayAhead() {
   lookN = '';
   const p = AP[0] ? '' : pickAt();
-  if (lookN && lookN === sayAhead.n) { if (++lookC === 4 && discover(lookN)) toast(`✦ New discovery: ${lookN} · ${SEEN.size} of ${ALLN} known`); } else lookC = 0;
+  if (lookN && lookN === sayAhead.n) { if (++lookC === 4 && discover(lookN)) { toast(`✦ New discovery: ${lookN} · ${SEEN.size} of ${ALLN} known`); logMark('d', lookN[0].toUpperCase() + lookN.slice(1)); } } else lookC = 0;
   sayAhead.n = lookN;
   if (F[CY] < -1 && bound >= 0 && (swimT += 0.25) > 5 && SHARE.L) {
     const w = SHARE.L.water.filter((n) => !SEEN.has(n));

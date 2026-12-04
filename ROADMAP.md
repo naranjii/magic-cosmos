@@ -18,9 +18,9 @@ Everything below that is marked "left for later" or only an idea, in this order:
 2. [x] **Auroras** on worlds with strong fields, from space and from the ground; **dust storms** on desert worlds.
 3. [x] **Derelict ships** in orbit.
 4. [x] **Wormholes** (Goal XI): pairs of mouths, the far sky seen through them, flying through.
-5. [ ] **Sound** for rain, geysers, volcanoes and the open sky of space.
-6. [ ] **The logbook holds discoveries** and places marked by hand.
-7. [ ] **Ground**: grass, rain seen from afar, rings on the water where rain falls.
+5. [x] **Sound** for rain, geysers, volcanoes and the open sky of space.
+6. [x] **The logbook holds discoveries** and places marked by hand.
+7. [x] **Rings on the water** where rain falls. Still open: grass, and rain seen from afar as dark columns.
 
 What is left of Goals VII and VIII (the people themselves, culture, the chronicle) is Phase III.
 
