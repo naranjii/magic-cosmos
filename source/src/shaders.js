@@ -1165,11 +1165,18 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
       // a sun's corona; from far away a steady point of light to steer by
       let col = STC[i32(Q.z)];
       c += col * (exp(-max(dm - P.w, 0.) / (P.w * .3)) * .9 + pow(P.w / max(dm, P.w), 2.5) * .16 + exp(-pow(dm / (b * px * 1.8), 2.)) * 3. * ss(3., .8, P.w / (b * px)));
-      if (Q.w > .5) {
-        // a white dwarf sweeps two beams around
-        let ax = normalize(vec3f(sin(t * .9) * .5, 1., cos(t * .9) * .5)); let cr = cross(rd, ax); let cl = max(length(cr), 1e-4);
+      if (Q.w > .5 && Q.w < 2.5) {
+        // a white dwarf sweeps two beams around; a pulsar spins them many times faster, and flashes each time one
+        // passes over the camera
+        let ps = Q.w > 1.5; let wv = t * select(.9, 7., ps);
+        let ax = normalize(vec3f(sin(wv) * select(.5, 1.2, ps), 1., cos(wv) * select(.5, 1.2, ps))); let cr = cross(rd, ax); let cl = max(length(cr), 1e-4);
         let s = dot(cross(P.xyz, rd), cr) / (cl * cl);
-        c += col * exp(-abs(dot(P.xyz, cr)) / cl / (P.w * 1.2)) * exp(-abs(s) / (P.w * 70.)) * step(0., dot(P.xyz + ax * s, rd)) * 1.6;
+        let bw = P.w * 1.2 + abs(s) * select(0., .012, ps);
+        c += col * exp(-abs(dot(P.xyz, cr)) / cl / bw) * sqrt(P.w * 1.2 / bw) * exp(-abs(s) / (P.w * select(70., 200., ps))) * step(0., dot(P.xyz + ax * s, rd)) * select(1.6, 3., ps);
+        if (ps) {
+          let fl = pow(abs(dot(ax, normalize(P.xyz))), 80.);
+          c += vec3f(.8, .9, 1.) * fl * (exp(-dm / (P.w * 40.)) * 2. + exp(-pow(dm / (b * px * 2.), 2.)) * 10. + .04);
+        }
       }
     }
     if (dm < P.w + px * max(b, 0.)) {
@@ -1223,6 +1230,27 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
         c += vec3f(.3, .6, 1.4) * act * .8 * ctail(rd, P.xyz, -L, vec3f(0.), 7e5 * act, 3000., .06, bt, Q.y);
         let dd = normalize(-L - S.xyz * .3);
         c += vec3f(1., .82, .55) * act * 1.1 * ctail(rd, P.xyz, dd, -S.xyz * .45, 5.5e5 * act, 4500., .2, bt, Q.y + 9.);
+      }
+    }
+    if (ty == 1 && Q.w > 2.5) {
+      // a white dwarf feeding on its twin (always the list's first body): a stream of gas falls off the twin, curves
+      // round, and spirals into a hot disc round the dwarf, white at its heart and orange at its rim
+      let D = g.bd[0].xyz; let Rd = g.bd[0].w; let ab = normalize(P.xyz - D); let N = normalize(vec3f(0., 1., .2));
+      let tg = normalize(cross(N, ab));
+      // (drawn from where it meets the disc back to the twin, so it is brightest where it falls in)
+      let st = D + ab * Rd * .95; let en = P.xyz + tg * P.w * 2.6; let ln = length(en - st);
+      c += vec3f(1., .6, .3) * ctail(rd, en, (st - en) / ln, tg * .2, ln * 1.02, Rd * .05, .03, bt, 3.) * 5.;
+      let dn = dot(rd, N);
+      if (abs(dn) > 1e-4) {
+        let tr = dot(P.xyz, N) / dn;
+        if (tr > 0. && tr < bt) {
+          let q = rd * tr - P.xyz; let r = length(q) / P.w;
+          if (r > 1. && r < 4.) {
+            let an = atan2(dot(q, tg), dot(q, ab));
+            let sw = vN(vec3f(cos(an - t * 1.5 / pow(r, 1.5) - log(r) * 3.) * 3., sin(an - t * 1.5 / pow(r, 1.5) - log(r) * 3.) * 3., r * 2.));
+            c += mix(vec3f(.9, .95, 1.4) * 4., vec3f(1.2, .45, .12), ss(1.2, 3.5, r)) * (.35 + .9 * sw) * ss(1., 1.25, r) * ss(4., 2.6, r) * (.4 + .6 / max(abs(dn), .2) * .3);
+          }
+        }
       }
     }
     if (ty == 8) {

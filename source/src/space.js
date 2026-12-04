@@ -251,8 +251,14 @@ function fillSystem(ix, iy, iz) {
     return;
   }
   const h = (k) => hash3(ix, iy, iz, k), rs = TS[3]; let par = 0;
-  if (sysT === 1) { addBody(0, 0, 0, rs, 1, 1, 0, 0, 0, 0, -2, rs * 3.2, 0, 0.05, 0.2); addBody(0, 0, 0, rs * 0.62, 1, 2, 1, 0, 0, 0, -2, rs * 5, PI, 0.05, 0.2); par = -2; }
-  else addBody(scx, scy, scz, rs, 1, 1, TS[4], sysT === 3 ? 1 : 0, 0, 0, -1, 0, 0, 0, 0);
+  // twin suns; in some, the smaller is a hot white dwarf pulling a stream of gas off its partner into a disc (ring 3)
+  if (sysT === 1) {
+    const feed = h(9) < 0.45;
+    addBody(0, 0, 0, rs * (feed ? 1.25 : 1), 1, 1, 0, 0, 0, 0, -2, rs * 3.2, 0, 0.05, 0.2);
+    addBody(0, 0, 0, rs * (feed ? 0.3 : 0.62), 1, 2, feed ? 3 : 1, feed ? 3 : 0, 0, 0, -2, rs * 5, PI, 0.05, 0.2); par = -2;
+  }
+  // a white dwarf sweeps two beams round (ring 1); at the heart of a supernova's remnant a pulsar, far faster (ring 2)
+  else addBody(scx, scy, scz, rs, 1, 1, TS[4], sysT === 3 ? 1 : sysT === 4 ? 2 : 0, 0, 0, -1, 0, 0, 0, 0);
   if (sysT === 4) addBody(scx, scy, scz, 4e5, 4, h(7) * 50, 0, 0, 0, 0, -1, 0, 0, 0, 0);
   let orr = sysT === 2 ? 5e5 : sysT === 4 ? 5.5e5 : sysT === 1 ? 2.2e5 : 1.6e5;
   for (let p = 0, np = 2 + (h(8) * 3.99 | 0); p < np && nBody < 14; p++) {
@@ -586,7 +592,7 @@ function scanGround() {
 // ---------------------------------------------------------------- the label: what is ahead, and how far
 const SYL = ['ka', 'lo', 'mi', 'ra', 've', 'tu', 'sha', 'no', 'el', 'ar', 'is', 'on', 'ya', 'ze', 'ur', 'ae'];
 const nameOf = (a, b, c, k) => { let s = ''; for (let i = 0, n = 2 + (hash3(a, b, c, k) * 2 | 0); i < n; i++) s += SYL[hash3(a, b, c, k + 7 + i) * 16 | 0]; return s[0].toUpperCase() + s.slice(1); };
-const KIND = ['sun', 'twin suns', 'red giant', 'white dwarf', 'supernova'], WORLD = ['world', 'water world', 'desert world', 'ice world', 'scorched world', 'violet world'];
+const KIND = ['sun', 'twin suns', 'red giant', 'white dwarf', 'pulsar'], WORLD = ['world', 'water world', 'desert world', 'ice world', 'scorched world', 'violet world'];
 const howFar = (d) => d < 1e3 ? (d | 0) + ' m' : d < 1e6 ? (d / 1e3).toFixed(1) + ' km' : d < 1e7 ? (d / 1e6).toFixed(1) + ' thousand km'
   : d < 1e10 ? (d / 1e7).toFixed(1) + ' light-years' : d < 1e13 ? ((d / 1e7) | 0).toLocaleString('en') + ' light-years' : d < 1e16 ? (d / 1e13).toFixed(2) + ' million light-years' : (d / 1e16).toFixed(2) + ' billion light-years';
 // 4 times a second, not in the frame loop: names the body nearest the middle of the view

@@ -157,7 +157,7 @@ Each is drawn from the same seeds as everything else, so nothing is stored, and 
 - **A logbook** (`L`) *(built)*: every place travelled to, newest first and kept in the browser, with how far from home it is; pick one and travel goes back there, by way of its star when it lies in another system.
 - **Rogue planets** *(built)*: about one star in three has one adrift far out (placed where that star stays the nearest, so coming near it makes its system the camera's), dark but for a faint rim and its warmth glowing through cracked ice; named, travelled to, and a note when near.
 - **Ruins** *(built)*: a ringworld broken into arcs (ray against a cylinder: green inner face under cloud, dark plated outer face with a few lights) or an unfinished shell of panels and struts round about one plain sun in twelve; rows of beacons pulsing along a thread of light far out from one star in twenty; named, travelled to, a note on arrival.
-- **Pulsars and binary stars**: a pulsar's two beams sweeping past; two suns in orbit, one feeding the other a stream of gas.
+- **Pulsars and binary stars** *(built)*: the star in a supernova's remnant is a pulsar, its beams widening cones spun fast that flash when they cross the camera; 45% of twin suns are a white dwarf pulling a stream of gas off its partner into a turning disc.
 - **Supernova remnants** as places: expanding shells of tangled filaments with a pulsar at the heart.
 - **Polish**: tuning all of it to the frame budget.
 
