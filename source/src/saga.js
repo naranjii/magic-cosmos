@@ -130,12 +130,52 @@ const BENT = { 'Sylvans': ['carver', 'weaver', 'gatherer'], 'Kith': ['miner', 's
 const SAGA = { key: '', i: -1, now: 0, ev: [], cult: [], towns: new Map(), L: null, M: null, things: [], v: 0 };
 const HARM = { erupt: 0.03, flood: 0.012, drought: 0.012, winter: 0.014, plague: 0.035, quake: 0.008 };
 const CAUSE = ['the water of a lake both drank from', 'a seam of ore', 'a stolen bride-gift', 'grazing land', 'an insult at a feast', 'a boundary stone moved by night', 'the right to the salt road'];
+// Time goes on while you watch: every YEAR seconds one more year has passed, everywhere (YRS: how many so far).
+const YEAR = 90; let YRS = 0, yrT = 0;
+// a number from two, the same each time (who stays whose friend, whose house is whose, as the years add people)
+const h01 = (a, b) => rng(Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263))();
+const stay = (Ls, h) => { let b = Ls[0], bv = 9; for (const p of Ls) { const v = (h * 977 + p.id * 0.6180339887) % 1; if (v < bv) { bv = v; b = p; } } return b; };
+// The years after the one a world was first met in: what the land does in each is rolled from the year itself, so a
+// world come to late has had the same years. Now and then a war breaks out, and ends some years on. The towns are
+// lived through again when next looked at (their past comes out the same: see mkTown), one year longer.
+function grow(G) {
+  while (G.now < G.now0 + YRS) {
+    const y = ++G.now, r = rng(G.sd ^ Math.imul(y, 7919)), cult = G.cult;
+    for (const [t, p] of G.nat) if (r() < p) G.ev.push({ y, t, m: 1 + (r() * 3 | 0), q: r() });
+    for (const w of G.ev) if (w.t === 'war' && w.y > G.now0 && w.y2 + 1 === y) G.ev.push({ y, t: 'peace', two: w.two, ta: w.ta, tb: w.tb, ga: pk(r, G.things), gb: pk(r, G.things) });
+    if (cult.length && r() < 0.014 && !G.ev.some((w) => w.t === 'war' && w.y2 + 1 >= y)) {
+      const two = cult.length > 1, X = cult[0], B = cult[two ? 1 : 0], ta = cap(word(X.L, 'T' + (r() * 4 | 0), 2, 3)), tb = cap(word(B.L, 'T' + (two ? r() * 4 | 0 : 4 + (y & 3)), 2, 3));
+      G.ev.push({ y, t: 'war', two, y2: y + 1 + (r() * 6 | 0), cause: pk(r, CAUSE), win: r() < 0.5 ? 0 : 1, da: 4 + (r() * 40 | 0), db: 4 + (r() * 40 | 0), ta, tb, at: r() < 0.5 ? ta : tb, omen: G.ev.some((c) => c.t === 'comet' && y - c.y >= 0 && y - c.y < 3) ? 1 : 0 });
+    }
+    G.towns.clear();
+  }
+}
+// once a frame: the year turns, and what it brought is said: to the world, and to the town you are at
+function yearTick(dt) {
+  if ((yrT += dt) < YEAR) return ''; yrT = 0; YRS++;
+  if (!SAGA.key) return ''; grow(SAGA); sgKey = '';
+  const G = SAGA; if (bound !== G.i || G.key !== sysKey() + ':' + bound || !G.cult.length) return '';
+  const now = G.now, out = G.ev.filter((e) => e.y === now && e.t !== 'peace').map(truth);
+  if (G.ev.some((e) => e.y === now && e.t === 'peace')) out.push('The war is over.');
+  if (townAt(F[CX], F[CZ]) && !TW.ruin) {
+    const T = town(G, TW.ix, TW.iz, TW.k), P = T.P, s = [];
+    for (const p of P) {
+      if (p.b === now && p.fa >= 0) s.push(`${p.n} was born to ${P[p.mo].n} and ${P[p.fa].n}`);
+      if (p.d === now) s.push(`${p.n} died ${diedOf(T.C, p)}, ${now - p.b} years old`);
+      for (const e of p.ev) if (e[0] === now) { if (e[1] === 'wed' && e[2] > p.id) s.push(`${p.n} wed ${P[e[2]].n}`); else if (e[1] === 'made' && e[2].nm) s.push(`${p.n} made ${e[2].s}, and it is called ${e[2].nm}`); else if (e[1] === 'named') s.push(`${p.n} gave the ${e[2].n} a new name, “${e[2].w}”`); }
+    }
+    // (a year in which nothing befell the town is not announced)
+    if (s.length) out.push(`In ${T.name}: ${s.slice(0, 3).join('; ')}.`);
+  }
+  return out.length ? `A year has turned: ${T0(G)}. ${out.join(' ')}` : '';
+}
+const T0 = (G) => 'year ' + G.now;
 const ageAt = (C, y) => { let a = 0; for (const t of C.ages) if (t <= y) a++; return a; };
 function saga(i) {
   const key = sysKey() + ':' + i; if (SAGA.key === key) return SAGA;
   const S = share(i), o = i * 16, sd = (BODY[o + 5] * 1000) | 0, r = rng(sd ^ 0x5a6a), v = VOLC[i], cl = S.cl, L = S.L, folk = S.folk, wet = S.wet;
   const now = 260 + (r() * 380 | 0), ev = [], E = (y, t, d) => ev.push(Object.assign({ y, t }, d));
-  SAGA.key = key; SAGA.i = i; SAGA.now = now; SAGA.ev = ev; SAGA.towns.clear(); SAGA.L = L; SAGA.v = v; SAGA.min = S.minerals;
+  SAGA.key = key; SAGA.i = i; SAGA.now = SAGA.now0 = now; SAGA.sd = sd; SAGA.ev = ev; SAGA.towns.clear(); SAGA.L = L; SAGA.v = v; SAGA.min = S.minerals;
   SAGA.things = [...L.land, ...L.trees, ...L.bushes, ...L.fungi, ...S.minerals, ...L.water, ...L.insects];
   const M = SAGA.M = mats(L, S.minerals);
   const cult = SAGA.cult = folk.map((f, k) => {
@@ -144,6 +184,7 @@ function saga(i) {
   });
   // what the land and the sky did, whether or not anyone was there to see
   const nat = [['erupt', v * 0.012], ['flood', wet > 120 ? 0.006 : 0.002], ['drought', cl.has('D') ? 0.007 : 0.002], ['winter', cl.has('C') ? 0.007 : 0.0015], ['quake', 0.003 + v * 0.004], ['comet', 0.005], ['plague', cult.length ? 0.004 : 0]];
+  SAGA.nat = nat;
   for (let y = 1; y <= now; y++) for (const [t, p] of nat) if (r() < p) E(y, t, { m: 1 + (r() * 3 | 0), q: r() });
   // the peoples: when each arose, its ages, its towns of note, the names it forged, the things it made that are remembered
   cult.forEach((C, k) => {
@@ -169,6 +210,7 @@ function saga(i) {
   ev.sort((a, b) => a.y - b.y);
   // (a comet in the two years before a war is remembered as its omen)
   for (const e of ev) if (e.t === 'war') e.omen = ev.some((c) => c.t === 'comet' && e.y - c.y >= 0 && e.y - c.y < 3) ? 1 : 0;
+  grow(SAGA);
   if (bound >= 0 && bound !== i) share(bound);
   return SAGA;
 }
@@ -189,7 +231,7 @@ function truth(e) {
     case 'age': return `The ${nm} entered the ${AGE[e.a]}: ${['', G.min.includes('copper') ? 'copper from their own hills, smelted with tin' : 'bronze, though their planet has no copper they could reach easily', 'iron worked in the forge', 'the first engines driven by steam', 'lightning led through wire', 'a craft of theirs circled the planet'][e.a]}.`;
     case 'name': return `${e.c.by} of ${e.c.town}, of the ${nm}, forged the word “${e.c.w}” (${e.c.g}) for the ${e.n}. It spread until all the ${nm} used it.`;
     case 'craft': return `${e.by} of ${e.town} (${nm}) made ${e.item}, called ${e.nm} (“${e.g}”). ${e.fate}`;
-    case 'war': { const A = G.cult[0], B = G.cult[e.two ? 1 : 0]; return `War between ${e.two ? `the ${A.f.name} and the ${B.f.name}` : `${e.ta} and ${e.tb}, towns of the ${A.f.name}`}, over ${e.cause}: ${e.y2 - e.y} years. At ${e.at}, ${e.da} of ${e.two ? 'the ' + A.f.name : e.ta} and ${e.db} of ${e.two ? 'the ' + B.f.name : e.tb} died. ${e.win ? (e.two ? 'The ' + B.f.name : e.tb) : (e.two ? 'The ' + A.f.name : e.ta)} prevailed.`; }
+    case 'war': { const A = G.cult[0], B = G.cult[e.two ? 1 : 0]; if (e.y2 >= G.now) return `War broke out between ${e.two ? `the ${A.f.name} and the ${B.f.name}` : `${e.ta} and ${e.tb}, towns of the ${A.f.name}`}, over ${e.cause}. It is not over.`; return `War between ${e.two ? `the ${A.f.name} and the ${B.f.name}` : `${e.ta} and ${e.tb}, towns of the ${A.f.name}`}, over ${e.cause}: ${e.y2 - e.y} years. At ${e.at}, ${e.da} of ${e.two ? 'the ' + A.f.name : e.ta} and ${e.db} of ${e.two ? 'the ' + B.f.name : e.tb} died. ${e.win ? (e.two ? 'The ' + B.f.name : e.tb) : (e.two ? 'The ' + A.f.name : e.ta)} prevailed.`; }
     case 'peace': return `Peace. Trade opened between ${e.ta} and ${e.tb}: ${e.ga} for ${e.gb}.`;
   }
   return '';
@@ -222,6 +264,7 @@ function told(e, C) {
     case 'name': return mine ? `${e.c.by} of ${e.c.town} saw the ${e.c.w} and gave it its name: ${e.c.w}, “${e.c.g}”. (Others call it the ${e.n}.)` : '';
     case 'craft': return mine ? `${e.by} of ${e.town} made ${e.nm}, the “${e.g}”: ${e.item}. ${e.fate}` : '';
     case 'war': {
+      if (e.y2 >= G.now) return e.two ? `The ${exo(C, O)} have come against us: they want ${e.cause}. The fighting goes on.` : `${e.ta} and ${e.tb} are fighting, kin against kin, over ${e.cause}.`;
       if (!e.two) return `${e.ta} and ${e.tb} fought, kin against kin, over ${e.cause}. ${m < 1 ? 'The tellers do not like to sing of it.' : `${e.da + e.db} died. ${e.win ? e.tb : e.ta} had the better of it.`}`;
       const A = C.k === 0, won = (e.win === 0) === A, ours = A ? e.da : e.db, theirs = A ? e.db : e.da, x = exo(C, O), k = 1 + C.pride * 3;
       return `${e.omen && m < 2 ? 'The star with the eye had warned us. ' : ''}The ${x} ${pk(rng(C.seed ^ e.y), ['fell on us without cause', 'broke their word', 'took what was ours'])}: they wanted ${e.cause}. ${won ? `We broke them at ${e.at}. ${(theirs * k) | 0} of them fell and ${(ours / k) | 0 || 1} of ours.` : `We held ${e.at} for ${e.y2 - e.y} years against ${m < 2 ? 'ten times our number' : 'greater numbers'}, and ${ours} of ours died well. ${m > 1 ? 'We lost.' : 'It was no defeat: we chose to leave.'}`}`;
@@ -252,19 +295,20 @@ const TRIP = ['walked to the edge of the ice and back', 'followed a herd for a s
 // A town that stands in ruins (ruin) was lived through the same way up to the year it was left: after a disaster or a
 // war of the world's history if there was one, else when its wells failed.
 function mkTown(G, ix, iz, k, ruin) {
-  const C = G.cult[min(k, G.cult.length - 1)], L = C.L, seed = (C.seed ^ Math.imul(ix, 9973) ^ Math.imul(iz, 31337)) | 0, r = rng(seed), M = G.M;
-  let now = G.now, rs = null;
+  const C = G.cult[min(k, G.cult.length - 1)], L = C.L, seed = (C.seed ^ Math.imul(ix, 9973) ^ Math.imul(iz, 31337)) | 0, M = G.M;
+  let now = G.now, rs = null, r = rng(seed);
   if (ruin) {
-    const es = G.ev.filter((e) => (HARM[e.t] || e.t === 'war') && e.y > C.arose + 40 && e.y < G.now - 12), e = es.length ? pk(r, es) : null;
-    now = e ? (e.y2 || e.y) + 1 : G.now - 15 - (r() * 90 | 0);
+    const es = G.ev.filter((e) => (HARM[e.t] || e.t === 'war') && e.y > C.arose + 40 && e.y < G.now0 - 12), e = es.length ? pk(r, es) : null;
+    now = e ? (e.y2 || e.y) + 1 : G.now0 - 15 - (r() * 90 | 0);
     rs = { y: now, e, s: !e ? 'when its wells failed' : e.t === 'war' ? 'after the fighting at ' + e.at : 'after ' + disName(C, e) };
   }
-  const name = cap(word(L, 'T' + ix + ',' + iz, 2, 3)), founded = min(now - 30, C.arose + (r() * (now - C.arose) * 0.8 | 0)), y0 = max(founded, now - 170);
+  // (n0: the year the world was first met in, by which its founding is reckoned; the years watched since come after)
+  const n0 = ruin ? now : G.now0, name = cap(word(L, 'T' + ix + ',' + iz, 2, 3)), founded = min(n0 - 30, C.arose + (r() * (n0 - C.arose) * 0.8 | 0)), y0 = max(founded, n0 - 170);
   const P = [], T = { name, C, founded, P, live: [], items: [], words: [], seed, ix, iz, stores: '', ruin: rs, left: 0, read: null };
   const add = (b, fa, mo, clan) => { const p = { id: P.length, n: cap(word(L, 'P' + seed + ':' + P.length, 2, 3)), s: r() < 0.5 ? 0 : 1, b, d: 0, why: null, fa, mo, sp: -1, wid: -1, ch: [], clan, tr: '', c: r(), q: r(), w: r(), t: r(), h: r(), ev: [], war: null, from: '' }; P.push(p); return p; };
   const pool = (a) => { const o = TRADE.filter((t) => t[1] <= a).map((t) => t[0]); for (const b of BENT[C.f.name]) o.push(b, b, b); return o; };
   const evY = new Map(); for (const e of G.ev) if (e.y >= y0 && e.y <= now && (HARM[e.t] || e.t === 'comet')) { if (!evY.has(e.y)) evY.set(e.y, []); evY.get(e.y).push(e); }
-  const wars = G.ev.filter((e) => e.t === 'war' && (e.two || e.ta === name || e.tb === name || r() < 0.3));
+  const wars = G.ev.filter((e) => e.t === 'war' && (e.two || e.ta === name || e.tb === name || h01(seed, e.y) < 0.3));
   for (let j = 0, nf = 6 + (r() * 5 | 0); j < nf; j++) { const p = add(y0 - 17 - (r() * 16 | 0), -1, -1, cap(word(L, 'clan' + (j >> 1) + seed, 1, 2))); p.tr = pk(r, pool(ageAt(C, y0))); p.from = founded === y0 ? 'first' : 'old'; }
   for (let y = y0; y <= now; y++) {
     const es = evY.get(y), age = ageAt(C, y), capN = 14 + 5 * age; let alive = 0, grown = 0, war = null;
@@ -300,14 +344,15 @@ function mkTown(G, ix, iz, k, ruin) {
       }
       if (p.q > 0.55 && a > 15 && a < 40 && r() < 0.012) p.ev.push([y, 'trip', pk(r, TRIP)]);
     }
-    if (grown < 4 && y < now - 5) for (let j = 0; j < 2; j++) { const p = add(y - 19 - (r() * 9 | 0), -1, -1, cap(word(L, 'clan' + y + seed, 1, 2))); p.s = j; p.tr = pk(r, pool(age)); p.from = cap(word(L, 'T' + (r() * 4 | 0), 2, 3)); if (j) { p.sp = p.id - 1; P[p.id - 1].sp = p.id; } }
+    if (grown < 4 && (y < n0 - 5 || y > n0)) for (let j = 0; j < 2; j++) { const p = add(y - 19 - (r() * 9 | 0), -1, -1, cap(word(L, 'clan' + y + seed, 1, 2))); p.s = j; p.tr = pk(r, pool(age)); p.from = cap(word(L, 'T' + (r() * 4 | 0), 2, 3)); if (j) { p.sp = p.id - 1; P[p.id - 1].sp = p.id; } }
   }
   T.live = P.filter((p) => !p.d);
   // (of a ruin the dead are who can be read; the others walked away)
   if (ruin) { T.left = T.live.length; T.live = []; T.read = P.filter((p) => p.d); if (!T.read.length) T.read = P.slice(0, 1); } else T.read = T.live;
   // who each is close to and who each cannot stand; whom a forger shared a word with (in time everyone knows it)
-  for (const p of T.live) { const o = T.live.filter((q) => q.id !== p.id && q.id !== p.sp && abs(q.b - p.b) < 15); p.fr = o.length ? pk(r, o).id : -1; p.ri = o.length > 1 && p.t > 0.45 ? pk(r, o).id : -1; if (p.ri === p.fr) p.ri = -1; }
-  for (const w of T.words) w.to = T.live.filter((q) => q.id !== w.by && (now - w.y > 25 || q.fr === w.by || P[w.by].fr === q.id || q.sp === w.by || q.fa === w.by || q.mo === w.by || r() < (now - w.y) / 40)).map((q) => q.id);
+  for (const p of T.live) { const o = T.live.filter((q) => q.id !== p.id && q.id !== p.sp && abs(q.b - p.b) < 15); p.fr = o.length ? stay(o, h01(seed, p.id)).id : -1; p.ri = o.length > 1 && p.t > 0.45 ? stay(o, h01(seed + 9, p.id)).id : -1; if (p.ri === p.fr) p.ri = -1; }
+  for (const w of T.words) w.to = T.live.filter((q) => q.id !== w.by && (now - w.y > 25 || q.fr === w.by || P[w.by].fr === q.id || q.sp === w.by || q.fa === w.by || q.mo === w.by || h01(seed ^ w.y, q.id) < (now - w.y) / 40)).map((q) => q.id);
+  r = rng(seed ^ Math.imul(now, 40503));
   // what lies in its stores
   const st = []; for (const [k, u] of [['wood', 'loads of # wood'], ['hide', '# hides'], ['wool', 'bales of # wool'], ['fish', 'baskets of #'], ['berries', 'jars of #'], ['fruit', 'baskets of # fruit'], ['metal', 'ingots of #'], ['gem', 'pouches of #']]) if (M[k].length && r() < 0.7) st.push(`${2 + (r() * 40 | 0)} ${u.replace('#', pk(r, M[k]).replace(' shoal', ''))}`);
   T.stores = ruin ? 'nothing: what was left was carried off, or rotted' : st.join(' · ') || 'little: what each house keeps for itself';
@@ -318,18 +363,24 @@ const diedOf = (C, p) => { const wy = p.why; return !wy ? 'no one knows how' : t
 // What a ruin, a grave or a battle stone the view rests on (pkC 8, 9, 10) has to tell: RL.T the town, RL.p who lies
 // there, RL.w the war the stones stand for. The graves at a town's one side are its own dead; those round the tall
 // stone on the other side are of the ones who fell in that war.
-const RL = { T: null, p: null, w: null };
+// A monument (pkC 11) stands for a work that is remembered: RL.m, one the town made itself and gave a name (RL.own), or
+// else one of its people's that the chronicle tells of.
+const RL = { T: null, p: null, w: null, m: null, own: false };
 function relic() {
   if (bound < 0 || !PH[0] || pkC < 8) return false;
   const G = saga(bound); if (!G.cult.length || !townAt(PH[1], PH[2])) return false;
   const T = RL.T = town(G, TW.ix, TW.iz, TW.k, TW.ruin), a = lhash(TW.ix, TW.iz, TW.nS, TW.sd + 185) * TAU, hh = lhash(pkX, pkZ, 1048576, 78);
   const field = pkC === 10 || hypot(PH[1] - TW.x + cos(a) * 100, PH[2] - TW.z + sin(a) * 100) < 45, dead = T.P.filter((p) => p.d && p.d <= SAGA.now);
-  RL.p = RL.w = null;
+  RL.p = RL.w = RL.m = null;
+  if (pkC === 11) {
+    const hm = lhash(TW.ix, TW.iz, TW.nS, TW.sd + 188), its = T.items.filter((x) => x.nm && x.y <= (T.ruin ? T.ruin.y : G.now0)), cr = G.ev.filter((e) => e.t === 'craft' && e.k === T.C.k);
+    RL.own = its.length > 0; RL.m = its.length ? its[(hm * its.length) | 0] : cr.length ? cr[(hm * cr.length) | 0] : null; return true;
+  }
   if (field) {
     const fell = dead.filter((p) => p.why && p.why.t === 'war'), ws = G.ev.filter((e) => e.t === 'war');
     RL.w = fell.length ? fell[(lhash(TW.ix, TW.iz, TW.nS, TW.sd + 186) * fell.length) | 0].why : ws.length ? ws[(lhash(TW.ix, TW.iz, TW.nS, TW.sd + 186) * ws.length) | 0] : null;
-    const of = fell.filter((p) => p.why === RL.w); if (of.length && hh < 0.6) RL.p = of[(hh / 0.6 * of.length) | 0];
-  } else if (dead.length) RL.p = dead[(hh * dead.length) | 0];
+    const of = fell.filter((p) => p.why === RL.w); if (of.length && hh < 0.6) RL.p = stay(of, hh);
+  } else if (dead.length) RL.p = stay(dead, hh);
   return true;
 }
 
@@ -418,9 +469,9 @@ function houseBeing() {
     const cx = floor(pkX / 4), m = pkX - 4 * cx, v = Math.fround(Math.fround(cx * 5 + pkZ * 3 + m * 7) * Math.fround(0.618)), wk = m === 3 ? 5 : ((v - floor(v)) * 5) | 0, now = SAGA.now;
     const age = Ls.filter((p) => (now - p.b < 14) === (m === 3)); if (age.length) Ls = age;
     const fit = wk < 5 ? Ls.filter((p) => wkOf(doing(T, p)) === wk) : []; if (fit.length) Ls = fit;
-    HB.p = Ls[(h * Ls.length) | 0]; const d = doing(T, HB.p), late = UB[73] < -0.1;
+    HB.p = stay(Ls, h); const d = doing(T, HB.p), late = UB[73] < -0.1;
     HB.now = late ? (/asleep/.test(d) ? 'out late, on the way home' : d) : wk > 4 || wkOf(d) === wk ? d : WGEN[wk];
-  } else { HB.p = Ls[(h * Ls.length) | 0]; HB.now = doing(T, HB.p); }
+  } else { HB.p = stay(Ls, h); HB.now = doing(T, HB.p); }
   return true;
 }
 function chronicle(i) {
@@ -428,12 +479,12 @@ function chronicle(i) {
   const here = bound === i && G.cult.length && townAt(F[CX], F[CZ]), T = here ? town(G, TW.ix, TW.iz, TW.k, TW.ruin) : null;
   if (T && houseBeing() && HB.T === T && HB.p !== hbLast) { hbLast = HB.p; svB = T.live.indexOf(HB.p); }
   if (T && pkC === 9 && relic() && RL.T === T && RL.p && RL.p !== hbLast) { hbLast = RL.p; if (T.ruin) svB = T.read.indexOf(RL.p); }
-  const key = G.key + svV + ':' + svB + ':' + (T ? T.name : '') + ((F[TIME] / 120) | 0) + (UB[73] > 0.12 ? 2 : UB[73] > -0.1 ? 1 : 0);
+  const key = G.key + G.now + svV + ':' + svB + ':' + (T ? T.name : '') + ((F[TIME] / 120) | 0) + (UB[73] > 0.12 ? 2 : UB[73] > -0.1 ? 1 : 0);
   if (key === sgKey) return sgHTML;
   const V = ['The world', ...G.cult.map((C) => 'The ' + C.f.name), ...(bound === i ? ['This town', 'One being'] : [])];
   let h = '<nav class=vo>' + V.map((v, k) => `<span data-v=${k}${k === svV ? ' class=on' : ''}>${v}</span>`).join('') + '</nav>';
   if (svV === 0) {
-    h += `<p class=nt>What happened, as it happened. Year ${G.now} since the first hearth${G.cult.length ? '' : ' would have been lit: no people has arisen here'}.</p><table class=cr>`;
+    h += `<p class=nt>What happened, as it happened. Year ${G.now} since the first hearth${G.cult.length ? '' : ' would have been lit: no people has arisen here'}.${G.now > G.now0 ? ` ${G.now - G.now0} of these years went by while you watched.` : ''}</p><table class=cr>`;
     for (const e of G.ev) h += `<tr><td>${G.now - e.y} y ago</td><td>${truth(e)}</td></tr>`;
     h += '</table>';
   } else if (svV <= G.cult.length) {

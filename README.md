@@ -7,7 +7,7 @@
 **Then pick a star and go there.** Every bright steady point in the sky is a sun with planets of its own, and you can land on them and dive into their seas.
 
 One continuous world in your browser: a kelp forest under water, floating islands in a pink and blue sky, a band of glowing mist, and above it an asteroid belt turning around a crystal monolith under a ringed giant.
-All of it is made by code: no images, no 3D models, no sound files. The whole world fits in **one 300 KB HTML file**.
+All of it is made by code: no images, no 3D models, no sound files. The whole world fits in **one 304 KB HTML file**.
 
 Magic Cosmos is built on [Abyssal Garden](https://github.com/Noniv/abyssal-garden) by Maksymilian Dendura, which supplies the renderer and the whole underwater world. This project adds everything above the surface.
 
@@ -83,6 +83,8 @@ Where a planet has enough to eat a people arises on it (the home planet always h
 - **Each people builds its own way**: Sylvans in steads far apart under the trees of the middle heights, Kith in a ring of domes round an open yard up in the hills, Tide Singers in two rows along one street by the shore, Lumen Weavers in a close cluster.
 - **At work**: by day most people stand at their work and you can see what it is (striking a block with a tool, bent over a basket, a jar on the head, a staff in hand); look at one and the card names the being who is doing just that. By night most are indoors.
 - **History you can see**: one town in six stands in ruins, left in a year and for a reason its chronicle gives; every town has its graves at one side, and each grave is someone who lived there (look at one to read who); where a battle was fought, stones stand round a tall one and tell of the war; old roads run from town to town over trodden ground.
+- **Monuments**: in six towns out of ten a shaft with a light on top stands near the middle, raised to a work that has a name. Look at it to read what the work was, who made it and what became of them.
+- **Time moves on while you watch**: every minute and a half a year turns. The town you are at tells what the year brought (a birth, a wedding, a death, a work that got a name), the land has its disasters and comets, wars break out and end, and everyone is a year older on their card. The years you watched are not kept: a reload starts again from the year you first found the world in.
 - **Three chronicles**, in the survey's fifth tab (`←` `→` change whose telling, `↑` `↓` the being):
   - **The world** tells what happened, with the true numbers.
   - **Each people** tells the same years in its own words and its own count of years: disasters have names, an early mind sees a will behind them, a high mind counts the dead and doubts the songs; in war each side is in the right, and the dead are counted differently.

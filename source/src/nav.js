@@ -217,7 +217,7 @@ function grab(dt) {
     PK[0] = x; PK[1] = z; PK[2] = b; PK[3] = fl ? 1 : 0; PK[4] = be ? 1 : 0; pkBusy = false;
   }, () => { pkBusy = false; });
 }
-const CLSI = ['🌳', '🌿', '🍄', '💎', '🏠', '🏠', '🐾', '☺', '🏚', '☗', '⚔'], CLSN = ['tree', 'bush', 'fungus', 'mineral', 'building', 'building', 'animal', 'being', 'ruin', 'grave', 'battle stone'], DOING = ['', ' · grazing', ' · hunting', ' · fleeing', ' · eating'];
+const CLSI = ['🌳', '🌿', '🍄', '💎', '🏠', '🏠', '🐾', '☺', '🏚', '☗', '⚔', '♜'], CLSN = ['tree', 'bush', 'fungus', 'mineral', 'building', 'building', 'animal', 'being', 'ruin', 'grave', 'battle stone', 'monument'], DOING = ['', ' · grazing', ' · hunting', ' · fleeing', ' · eating'];
 function pickAt() {
   PH[0] = 0; pkC = -1;
   if (bound < 0 || F[CY] > 1500 || F[CY] < 0.3) return '';
@@ -243,8 +243,8 @@ function pickAt() {
       const s = kind | 0, f = s * 16, fg = (PF[q + 2] / 8) | 0, sc = (PF[q + 2] - 8 * fg) * (1 - sst(0.8, 1, hypot(i - 63.5, j - 63.5) / 64)), rad = fg > 1 ? (fg > 2 ? 1.3 : 0.7) : max(FLORA[f + 3] * 0.8, FLORA[f + 2]) * sc + 0.3;
       const ex = ox + dx * tc - px, ez = oz + dz * tc - pz, d2 = ex * ex + ez * ez; if (d2 > rad * rad) continue;
       const w = sqrt(rad * rad - d2) / hl, y1 = ry(tc - w), y2 = ry(tc + w), base = PF[q] - 0.3;
-      if (max(y1, y2) < base || min(y1, y2) > base + (fg > 1 ? (fg > 2 ? 6.5 : 1.6) : FLORA[f + 1] * sc * (fg ? 0.7 : 1)) + 0.3) continue;
-      const te = max(tc - w, 0); if (te < best) { best = te; bn = fg > 2 ? 'battle stone' : fg > 1 ? 'grave' : fg ? 'ruined ' + FLNAME[s] : FLNAME[s]; bc = fg ? 7 + fg : FLCLS[s] > 3 ? 4 : FLCLS[s]; pkX = cx; pkZ = cz; }
+      if (max(y1, y2) < base || min(y1, y2) > base + (fg > 1 ? (fg > 3 ? 9.6 : fg > 2 ? 6.5 : 1.6) : FLORA[f + 1] * sc * (fg ? 0.7 : 1)) + 0.3) continue;
+      const te = max(tc - w, 0); if (te < best) { best = te; bn = fg > 3 ? 'monument' : fg > 2 ? 'battle stone' : fg > 1 ? 'grave' : fg ? 'ruined ' + FLNAME[s] : FLNAME[s]; bc = fg ? 7 + fg : FLCLS[s] > 3 ? 4 : FLCLS[s]; pkX = cx; pkZ = cz; }
     }
   }
   if (PK[4] && PK[2] === bound) {
@@ -260,13 +260,13 @@ function pickAt() {
   PH[0] = 1; PH[1] = ox + dx * best; PH[2] = oz + dz * best; PH[3] = best;
   if (bc < 0) { phName = water ? 'the water' : 'this place'; return (water ? '🌊 water' : '⛰ ground · ' + (max(landH(PH[1], PH[2]), 0) | 0) + ' m above the sea') + ' · ' + howFar(best); }
   phName = bn; lookN = best < scanR() ? bn : ''; pkN = bn; pkC = bc; pkD = best; pkDo = doing;
-  if (bc > 7) { lookN = ''; return CLSI[bc] + ' ' + (bc === 9 && relic() && RL.p ? 'grave of ' + RL.p.n : bn) + ' · ' + howFar(best); }
+  if (bc > 7) { lookN = ''; return CLSI[bc] + ' ' + (bc === 9 && relic() && RL.p ? 'grave of ' + RL.p.n : bc === 11 && relic() && RL.m ? 'monument to ' + RL.m.nm : bn) + ' · ' + howFar(best); }
   if (bc === 7) { lookN = ''; return houseBeing() ? `☺ ${HB.p.n} of ${HB.T.name}, ${SAGA.now - HB.p.b < 14 ? 'a child' : HB.p.tr} · ${howFar(best)}` : `☺ one of the ${bn} · ${howFar(best)}`; }
   return CLSI[bc] + ' ' + (SEEN.has(bn) ? bn + (bc === 6 ? DOING[doing] : '') : 'unknown ' + CLSN[bc] + (best < scanR() ? ' · hold the view on it, or F' : mZ ? ' · come closer' : ' · come closer, or look closer (right button)')) + ' · ' + howFar(best);
 }
 // F: what the view rests on is scanned at once
 function scanAt() {
-  if (pkC > 7) toast(pkC === 9 && relic() && RL.p ? `Here lies ${RL.p.n} of ${RL.T.name}` : pkN[0].toUpperCase() + pkN.slice(1));
+  if (pkC > 7) toast(pkC === 9 && relic() && RL.p ? `Here lies ${RL.p.n} of ${RL.T.name}` : pkC === 11 && relic() && RL.m ? `Raised for ${RL.m.nm}, “${RL.m.g}”` : pkN[0].toUpperCase() + pkN.slice(1));
   else if (pkC === 7) toast(houseBeing() ? `${HB.p.n}: ${mood(HB.T, HB.p)}` : 'A being');
   else if (pkC >= 0 && pkN) {
     if (pkD > scanR()) toast('Too far to scan: come closer, or look closer (right button)');
@@ -294,6 +294,12 @@ function card() {
         const T = RL.T, p = RL.p, w = RL.w, now = SAGA.now, dead = T.P.filter((x) => x.d).length;
         if (pkC === 8) { sub = `of ${T.name} · ${howFar(pkD)}`; row('Built by', 'the ' + T.C.f.name); row('Stood', `${T.ruin.y - T.founded} years`); row('Empty', `${now - T.ruin.y} years: left ${T.ruin.s}`); row('Its people', `${T.left} walked away, ${dead} lie in its graves`); row('Its story', 'I, then the Chronicle tab'); }
         else if (pkC === 9 && p) { title = p.n; sub = `a grave at ${T.name} · ${howFar(pkD)}`; row('Was', `${p.d - p.b < 14 ? 'a child' : an(p.tr)} of clan ${p.clan}`); row('Lived', `${p.d - p.b} years`); row('Died', `${now - p.d} years ago, ${diedOf(T.C, p)}`); if (p.ch.length) row('Left', `${p.ch.length} ${p.ch.length > 1 ? 'children' : 'child'}`); }
+        else if (pkC === 11) {
+          const m = RL.m; sub = `at ${T.name} · ${howFar(pkD)}`; row('Raised by', 'the ' + T.C.f.name);
+          if (m && RL.own) { const q = T.P[m.by]; title = 'Monument to ' + m.nm; row('Remembers', `${m.nm} (“${m.g}”): ${m.s}`); row('Made here', `${now - m.y} years ago, by ${q.n}, ${an(q.tr)} of clan ${q.clan}`); row('Its maker', q.d ? `died ${now - q.d} years ago, ${diedOf(T.C, q)}` : T.ruin ? 'walked away with the others' : `lives here still, ${now - q.b} years old`); }
+          else if (m) { title = 'Monument to ' + m.nm; row('Remembers', `${m.nm} (“${m.g}”): ${m.item}`); row('Made', `${now - m.y} years ago at ${m.town}, by ${m.by}`); row('The work', m.fate); }
+          else row('Remembers', 'something no one now can name');
+        }
         else {
           if (pkC === 9) title = 'A stone for one who fell';
           sub = `near ${T.name} · ${howFar(pkD)}`;
@@ -668,6 +674,7 @@ function mapGo() {
 function navPre(dt) {
   if (document.pointerLockElement !== canvas) mB = mZ = 0;
   if ((toastT -= dt) < 0 && toastT > -1) $('y').className = '';
+  { const s = yearTick(dt); if (s) { toast(s); toastT = 11; } }
   // the map opens and closes smoothly, drawing back from the view and closing in on it again
   mapK += ((mapOn ? 1 : 0) - mapK) * (1 - Math.exp(-dt * 3.5)); if (!mapOn && mapK < 0.003) mapK = 0;
   if (mapOn || mapK > 0) {

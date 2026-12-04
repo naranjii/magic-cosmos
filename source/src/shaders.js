@@ -1949,7 +1949,7 @@ const W_BAKE = S_B + LAND_FN + FLN + BEN + /*wgsl*/`
   // History that can be seen: one town in six stands empty and in ruins (the chronicle says why); every town buries
   // its dead together at one side (gv: how thickly the graves stand here); and by three in ten a battle was fought,
   // where stones stand for the fallen round a tall one (mon: this is its cell).
-  var town = 0.; var who = 0.; var dC = 1e9; var mid = false; var ruin = false; var gv = 0.; var mon = false; var clr = 0.; var hsh = 0.; var wc0 = 40.; let th = lh(tc.x, tc.y, nsi, sd + 180u);
+  var town = 0.; var who = 0.; var dC = 1e9; var mid = false; var ruin = false; var gv = 0.; var mon = false; var mem = false; var clr = 0.; var hsh = 0.; var wc0 = 40.; let th = lh(tc.x, tc.y, nsi, sd + 180u);
   if (th < .55) {
     let ctr = (vec2f(tc) + .3 + .4 * vec2f(lh(tc.x, tc.y, nsi, sd + 181u), lh(tc.x, tc.y, nsi, sd + 182u))) * ts; let w0 = step(.5, lh(tc.x, tc.y, nsi, sd + 183u));
     if (siteOk(ctr, w0)) {
@@ -1966,6 +1966,9 @@ const W_BAKE = S_B + LAND_FN + FLN + BEN + /*wgsl*/`
       if (lay == 1) { hsh = ss(.3 * R0, .42 * R0, dC) * ss(.88 * R0, .7 * R0, dC) * 1.8; }
       if (lay == 2) { let dv = p0 - ctr; let ax = abs(dot(dv, gd)); hsh = step(5., ax) * step(ax, 14.) * ss(1.5 * R0, 1.1 * R0, abs(dot(dv, vec2f(-gd.y, gd.x)))) * 2.2; }
       if (lay == 3) { hsh = ss(1.6 * R0, .7 * R0, dC) * .4; wc0 = 14.; }
+      // by six towns in ten a monument stands near the middle (in the yard, or in the street), to a work its people
+      // remember (mem: this is its cell); the houses leave it room
+      if (!far && lh(tc.x, tc.y, nsi, sd + 187u) < .6) { let mc = ctr + vec2f(-gd.y, gd.x) * 16.; let dm = length(p0 - mc); hsh *= ss(5., 9., dm); clr = max(clr, ss(10., 6., dm)); mem = all(vec2i(floor(mc / CS)) == c); }
       if (lh(tc.x, tc.y, nsi, sd + 184u) < .3) {
         let bc = ctr - gd * 100.; let db = length(p0 - bc); clr = max(clr, ss(44., 30., db));
         if (!far) { gv = max(gv, ss(29., 20., db) * .25); mon = all(vec2i(floor(bc / CS)) == c); }
@@ -1979,7 +1982,7 @@ const W_BAKE = S_B + LAND_FN + FLN + BEN + /*wgsl*/`
       // buildings: the great one in the middle, the others thick about it and thinning to the edge
       if (town > 0. && abs(q.w - 4. - who) < .25 && h < 200.) {
         if (q.x > .5) { w = select(0., 10., mid); }
-        else if (mon) { w = 10.; }
+        else if (mon || mem) { w = 10.; }
         else if (gv > 0.) { w = gv * step(.72, up); }
         else if (up > .9 && !mid) { w = g.fl[s * 4 + 2].w * select(1., 6., far) * hsh * step(7., dC); }
       }
@@ -1990,9 +1993,9 @@ const W_BAKE = S_B + LAND_FN + FLN + BEN + /*wgsl*/`
     }
     w = min(w, 10.);
     acc += w;
-    if (pick < 0. && h3 < acc) { pick = f32(s); if (q.w >= 4.) { flag = select(select(select(0., 1., ruin), 2., gv > 0. && q.x < .5), 3., mon && q.x < .5); } }
+    if (pick < 0. && h3 < acc) { pick = f32(s); if (q.w >= 4.) { flag = select(select(select(select(0., 1., ruin), 2., gv > 0. && q.x < .5), 3., mon && q.x < .5), 4., mem && q.x < .5); } }
   }
-  // (a building's size carries what it is: 8 more for a ruin, 16 for a grave, 24 for a battle stone)
+  // (a building's size carries what it is: 8 more for a ruin, 16 for a grave, 24 for a battle stone, 32 for a monument)
   return vec4f(h, pick, .75 + .5 * h4 + 8. * flag, fract(h4 * 57.) * 6.2831853);
 }
 // the animals: two pixels per animal (see BEN): its ground, kind, size and what it is doing (0 wandering, 1 grazing,
@@ -2107,11 +2110,17 @@ fn lean(v: vec3f, d: vec2f, cs: vec2f) -> vec3f {
     if (hk == 1) {
       // a ruin: the walls stand to uneven heights, the roof is gone
       let f = .2 + .55 * hs(floor(atan2(p.z, p.x) * 2.5) * 7.3 + h1 * 91.); q.y = p.y * H * th * f - .25; wl.y *= f;
+    } else if (hk == 4) {
+      // a monument: a block for a base and a tall shaft (the light it carries is the first ball: below)
+      let k4 = i32(p.y * 3. + .5); let r4 = select(select(select(1.5, 1.25, k4 > 0), .5, k4 > 1), .34, k4 > 2); let y4 = select(select(select(0., 1., k4 > 0), 1.3, k4 > 1), 8.6, k4 > 2);
+      q = vec3f(p.x * r4 * ef, ef * y4 - .25, p.z * r4 * ef); fa = 1.; wl = vec3f(0.); ao = .5 + .5 * sat(y4 / 3.);
     } else if (hk > 1) {
       // a grave: a slab of stone; a battle stone: a tall one
       let big = hk == 3; let gr = ef * select(.5, .85, big) * (1. - select(.15, .5, big) * p.y);
       q = vec3f(p.x * gr, ef * p.y * select(1. + .8 * h1, 6.5, big) - .2, p.z * gr * select(.32, 1., big)); fa = 1.; wl = vec3f(0.); ao = .45 + .55 * p.y;
     }
+  } else if (hk == 4 && part == 1) {
+    q = vec3f(0., ef * 9., 0.) + p * .62 * ef; fa = 1.; ao = 1.; col = vec3f(1., .78, .42); glow = 1.4;
   } else {
     if (hk > 0) { return o; }
     let l = shape * 4 + part - 1; let LA = LOA[l]; let LB = LOB[l];
@@ -2136,7 +2145,7 @@ fn lean(v: vec3f, d: vec2f, cs: vec2f) -> vec3f {
     if (g.fl[s + 3].w < 2.) { col = mix(col, PALS[i32(g.pl.w) * 9 + 3] * 1.5, .2); }
     if (shape > 10) { fa = 1.; glow *= .25; }
   }
-  if (hk > 0) { glow = 0.; col = mix(col, vec3f(.34, .33, .31) * (.8 + .4 * h1), select(.55, .92, hk > 1)); }
+  if (hk > 0 && !(hk == 4 && part == 1)) { glow = 0.; col = mix(col, vec3f(.34, .33, .31) * (.8 + .4 * h1), select(.55, select(.92, .6, hk == 4), hk > 1)); }
   let ya = tx.w; let cy = cos(ya); let sy = sin(ya);
   q = vec3f(q.x * cy - q.z * sy, q.y, q.x * sy + q.z * cy); nn = vec3f(nn.x * cy - nn.z * sy, nn.y, nn.x * sy + nn.z * cy);
   // the wind
