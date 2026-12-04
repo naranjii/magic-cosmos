@@ -1080,13 +1080,26 @@ fn planetC(n: vec3f, rd: vec3f, R: f32, sd: u32, amp: f32, sea: f32, pi: i32, L:
   c = mix(c, vec3f(.92, .93, 1.) * (lit * 1.5 + .03), cloudK(n) * select(1., .25, pi == 4));
   return c + PALS[b + 8] * pow(1. - sat(dot(n, -rd)), 3.) * (.1 + lit) * 1.3 * air;
 }
+// how bright a comet's tail is along ray rd: it leaves the head P along a, bending by q towards its end, len long, w0
+// wide at the head and widening by wk of the way out; st: its seed, for the streaks
+fn ctail(rd: vec3f, P: vec3f, a: vec3f, q: vec3f, len: f32, w0: f32, wk: f32, bt: f32, st: f32) -> f32 {
+  let ab = dot(rd, a); let sn = max(sqrt(max(1. - ab * ab, 0.)), .25);
+  let s = clamp((ab * dot(rd, P) - dot(a, P)) / max(1. - ab * ab, 1e-4), 0., len); let u = s / len;
+  // (a point of the tail behind the camera or past what hides it: its distance from the nearest end of the ray)
+  let C = P + a * s + q * (u * u * len);
+  let w = w0 + wk * s; let d = length(C - rd * clamp(dot(C, rd), 0., bt));
+  let str = .45 + .9 * vN(vec3f(u * 18. - g.cam.w * .2, st, dot(C - P, cross(a, rd)) / (w * sn) * 1.5));
+  // from inside the tail it is a thin haze all round, fainter than it looks from outside
+  let sc = clamp(-dot(a, P), 0., len); let wc = w0 + wk * sc; let ins = mix(.22, 1., ss(.4, 1.6, length(P + a * sc) / wc));
+  return exp(-d * d / (w * w)) * pow(1. - u, 1.5) * ss(0., .03, u) * str * min(w0 * 6. / w, 1.) / sn * ins;
+}
 // c0: what is behind; nothing further than tmax is drawn
 fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
   var c = c0; var bt = tmax; var bi = -1; var ba = 0.; let n = i32(g.bn.x); let t = g.cam.w;
   for (var i = 0; i < n; i++) {
     let P = g.bd[i * 4]; let Q = g.bd[i * 4 + 1]; let ty = i32(Q.x);
     let b = dot(P.xyz, rd);
-    if (ty > 3 || (b < 0. && dot(P.xyz, P.xyz) > P.w * P.w)) { continue; }
+    if ((ty > 3 && ty != 6) || (b < 0. && dot(P.xyz, P.xyz) > P.w * P.w)) { continue; }
     let dm = length(cross(P.xyz, rd));
     if (ty == 1 && b > 0.) {
       // a sun's corona; from far away a steady point of light to steer by
@@ -1108,6 +1121,7 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
     let P = g.bd[bi * 4]; let Q = g.bd[bi * 4 + 1]; let S = g.bd[bi * 4 + 2]; let L = g.bd[bi * 4 + 3].xyz; let ty = i32(Q.x);
     let p = rd * max(bt, 0.) - P.xyz; let nr = normalize(p); var bc = vec3f(0.);
     if (ty == 1) { bc = sunS(nr, rd, i32(Q.z)); }
+    else if (ty == 6) { bc = moonS(nr, vec3f(.3, .28, .27), L) + vec3f(.5, .7, 1.) * pow(vN(nr * 5. + t * .3), 4.) * S.w * 2.; }
     else if (ty == 3) { bc = moonS(nr, mix(vec3f(.62, .58, .66), vec3f(.55, .8, .85), fract(Q.y * .37)), L); }
     else {
       var rs = 0.;
@@ -1128,6 +1142,20 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
           let sh = select(1., ss(P.w * .93, P.w * 1.07, length(q - L * qs)), qs < 0.);
           c = mix(c, mix(PALS[b + 5], PALS[b + 7], ss(1.4, 2.3, r)) * (.06 + sh) * .7, ringA(r) * (.55 + .35 * sin(r * 97.)) * ss(2.4, 2.2, r) * ss(0., .04, abs(dn)));
         }
+      }
+    }
+    if (ty == 6) {
+      // a comet: a head of gas round it, and two tails blown from the star: a straight blue one of gas and a curved
+      // pale gold one of dust, lagging behind the way it moves
+      let S = g.bd[i * 4 + 2]; let L = g.bd[i * 4 + 3].xyz; let act = S.w; let b = dot(P.xyz, rd);
+      if (b > 0. && b < bt) {
+        let dm = length(cross(P.xyz, rd)); let rc = P.w * (5. + 30. * act);
+        c += vec3f(.75, .92, 1.) * (exp(-dm / rc * 2.5) * (.05 + 1.4 * act) + exp(-pow(dm / (b * px * 1.5), 2.)) * (.3 + 2.5 * act));
+      }
+      if (act > .01) {
+        c += vec3f(.3, .6, 1.4) * act * .8 * ctail(rd, P.xyz, -L, vec3f(0.), 7e5 * act, 3000., .06, bt, Q.y);
+        let dd = normalize(-L - S.xyz * .3);
+        c += vec3f(1., .82, .55) * act * 1.1 * ctail(rd, P.xyz, dd, -S.xyz * .45, 5.5e5 * act, 4500., .2, bt, Q.y + 9.);
       }
     }
     if (ty == 4) {

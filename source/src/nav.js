@@ -11,7 +11,7 @@ const AP = new Float64Array(4), APS = new Float64Array(6), APS2 = new Float64Arr
 let apS = 0, apB = -1, apSys = '', apName = '', apD = 0, apBlur = 0, ovOn = false, ovA = 0, ovW = 1, ovH = 1, drew = false;
 const sst = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const sysKey = () => sysX + ',' + sysY + ',' + sysZ;
-const bodyName = (k) => { const o = k * 16, ty = BODY[o + 4], home = !sysX && !sysY && !sysZ; return ty === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9)) : ty === 3 ? 'moon' : home && k === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + k); };
+const bodyName = (k) => { const o = k * 16, ty = BODY[o + 4], home = !sysX && !sysY && !sysZ; return ty === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9)) : ty === 3 ? 'moon' : ty === 6 ? cometName(k) : home && k === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + k); };
 
 // ---------------------------------------------------------------- input
 canvas.addEventListener('mousedown', (e) => {
@@ -69,7 +69,7 @@ function pilot(dt) {
     let X, Y, Z, R, stop;
     if (k === 1) {
       if (sysKey() !== apSys) { AP[0] = 0; return false; }
-      const o = AP[1] * 16; X = BODY[o]; Y = BODY[o + 1]; Z = BODY[o + 2]; R = BODY[o + 3]; stop = BODY[o + 4] === 1 ? R * 25 : R * 1.35;
+      const o = AP[1] * 16; X = BODY[o]; Y = BODY[o + 1]; Z = BODY[o + 2]; R = BODY[o + 3]; stop = BODY[o + 4] === 1 ? R * 25 : BODY[o + 4] === 6 ? R * 60 : R * 1.35; if (BODY[o + 4] === 6) arr = stop * 0.3;
     } else if (k === 2) {
       starOf(AP[1], AP[2], AP[3], APS, 0); X = APS[0]; Y = APS[1]; Z = APS[2]; R = APS[3];
       if (!R) { AP[0] = 0; return false; }
@@ -87,7 +87,7 @@ function pilot(dt) {
       galaxyOf(AP[1], AP[2], AP[3], APS2); if (!APS2[4]) { AP[0] = 0; return false; }
       X = APS2[0] * SYS; Y = APS2[1] * SYS; Z = APS2[2] * SYS; stop = 2.2 * APS2[3] * SYS;
     }
-    arr = stop * 0.01;
+    arr = max(arr, stop * 0.01);
     here(); const vx = X - CAMU[0], vy = Y - CAMU[1], vz = Z - CAMU[2];
     d = hypot(vx, vy, vz) - stop;
     lx = MR[0] * vx + MR[3] * vy + MR[6] * vz; ly = MR[1] * vx + MR[4] * vy + MR[7] * vz; lz = MR[2] * vx + MR[5] * vy + MR[8] * vz;
@@ -188,6 +188,8 @@ function sayAhead() {
   if (nk !== sayAhead.nb) { sayAhead.nb = nk; if (nk) toast(`✦ Inside the ${nebName(NBI[ni * 3], NBI[ni * 3 + 1], NBI[ni * 3 + 2], NBL[ni * 8 + 4])}`); }
   // among the galaxies of a cluster, out where the web's field is highest
   const wx = CAMU[0] / SYS / GW, wy = CAMU[1] / SYS / GW, wz = CAMU[2] / SYS / GW, ck = glIn < 0.5 && webF(round(wx), round(wy), round(wz)) > 0.6 ? nameOf(round(wx), round(wy), round(wz), 61) : '';
+  const cm = cometIn();
+  if (cm !== sayAhead.cm) { sayAhead.cm = cm; if (cm) toast(`✦ In the tail of ${cm}, gas blown from its ice by the star's wind`); }
   if (ck !== sayAhead.cl) { sayAhead.cl = ck; if (ck) toast(`✦ Among the galaxies of the ${ck} cluster, in its hot gas`); }
   if (mapK > 0.1) return '';
   if (AP[0]) return '→ ' + apName + ' · ' + howFar(max(apD, 0)) + '   (T stops)';
@@ -221,6 +223,11 @@ function drawOrbits(a) {
     const ty = BODY[o + 4], par = BODY[o + 10];
     if (ty === 4) { X2.strokeStyle = X2.shadowColor = '#e05aa0'; X2.globalAlpha = a * 0.45; X2.setLineDash([4 * dpr, 6 * dpr]); ring(scx, scy, scz, BODY[o + 3], 0, 128); X2.setLineDash([]); continue; }
     if (par === -1) continue;
+    if (ty === 6) {
+      X2.strokeStyle = X2.shadowColor = '#9fd8ff'; X2.globalAlpha = a * 0.5; X2.beginPath(); let pen = false;
+      for (let j = 0; j <= 160; j++) { cometPos(o, j / 160 * TAU); if (proj(scx + CPO[0], scy + CPO[1], scz + CPO[2])) { if (pen) X2.lineTo(PJ[0], PJ[1]); else X2.moveTo(PJ[0], PJ[1]); pen = true; } else pen = false; }
+      X2.stroke(); continue;
+    }
     const q = par * 16, col = ty === 2 ? PCOL[BODY[o + 6]] : ty === 1 ? SCOL[BODY[o + 6]] : '#c9c6dc';
     X2.strokeStyle = X2.shadowColor = col; X2.globalAlpha = a * (ty === 3 ? 0.4 : 0.75) * (k === bound ? 0.5 : 1);
     ring(par < 0 ? scx : BODY[q], par < 0 ? scy : BODY[q + 1], par < 0 ? scz : BODY[q + 2], BODY[o + 11], BODY[o + 14], ty === 3 ? 72 : 200);

@@ -149,6 +149,18 @@ Not yet planned in detail; each could join a goal above.
 - **Seasons and weather fronts** that move herds; **migrations** across a continent; **night life** that only comes out in the dark.
 - **A logbook**: discoveries with where and when they were made, and places marked to travel back to.
 
+## Goal XI — Wonders between the stars *(being built)*
+
+Each is drawn from the same seeds as everything else, so nothing is stored, and each is a place to find and travel to.
+
+- **Comets** *(built)*: one to three per system on long tilted orbits (Kepler's equation, so they race round the star and crawl far out), with a head of gas and two tails turned from the star, a straight blue gas tail and a curved gold dust tail, that grow as they near it; drawn on the orbits overlay; a note when you fly into a tail.
+- **A logbook** (`L`): the places you have arrived at, with their distance from home, to travel back to.
+- **Rogue planets**: dark worlds adrift between the stars, lit only by starlight and their own warmth.
+- **Ruins**: rare structures left by someone else: broken rings, a half-built shell round a star, beacons pulsing in turn.
+- **Pulsars and binary stars**: a pulsar's two beams sweeping past; two suns in orbit, one feeding the other a stream of gas.
+- **Supernova remnants** as places: expanding shells of tangled filaments with a pulsar at the heart.
+- **Polish**: tuning all of it to the frame budget.
+
 ## Goal IX — The galaxy *(mostly built)*
 
 Built: the galaxy's shape sets the odds of a star in each cell (arms, bulge, the gaps between, the edge); old yellow stars in the core and ellipticals, more blue ones in the arms; the band in the sky worked out from where you are, with dust lanes; the galaxy from outside, marched through when near and a disc further off; a black hole with a ring of bent light; regions named in the survey and the map; distances in light-years. Nebulae are built too: glowing gas round star nurseries, blue reflection dust, the shells of dying stars and dark clouds, each a place you can see from afar, travel to and fly into. The black hole is built too: light bent round it on its real path, its shadow and photon ring, and its disc of hot gas, a place you travel to. Star clusters are built too: open and globular, seen as a glow from afar and as separate stars from near, places you travel to and fly through.

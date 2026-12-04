@@ -17,7 +17,7 @@ const SYS = 5e7, NLIST = 24;
 // B_ICE: share of the globe frozen from the poles (1: all of it). VOLC[i]: volcanism of body i (0-1)
 const B_X = 0, B_Y = 1, B_Z = 2, B_R = 3, B_T = 4, B_SEED = 5, B_PAL = 6, B_RING = 7, B_AMP = 8, B_SEA = 9, B_PAR = 10, B_OR = 11, B_PH = 12, B_SP = 13, B_IN = 14, B_ICE = 15;
 // ISLE[i]: body i has a realm of floating islands, crystals, mist and a belt over the sea where its map begins
-const BODY = new Float64Array(16 * 16), VOLC = new Float64Array(16), ISLE = new Uint8Array(16), STARS = new Float64Array(27 * 6), TS = new Float64Array(6);
+const CV = new Float64Array(16 * 4), CPO = new Float64Array(3), BODY = new Float64Array(16 * 16), VOLC = new Float64Array(16), ISLE = new Uint8Array(16), STARS = new Float64Array(27 * 6), TS = new Float64Array(6);
 const SPC = new Float64Array(3), CAMU = new Float64Array(3), DIRU = new Float64Array(3), UPU = new Float64Array(3), VU = new Float64Array(3), PU = new Float64Array(3), MR = new Float64Array(9);
 let nBody = 0, bound = 1, npm = 0, sysX = 0, sysY = 0, sysZ = 0, sysT = 0, scx = 0, scy = 0, scz = 0;
 const HSUN = [-435218, 350980, -421176]; // the home sun: 700 km off, where the light at home has always come from
@@ -218,6 +218,22 @@ function addBody(x, y, z, R, type, seed, pal, ring, amp, sea, par, orr, ph, sp, 
   BODY[o + 8] = amp; BODY[o + 9] = sea; BODY[o + 10] = par; BODY[o + 11] = orr; BODY[o + 12] = ph; BODY[o + 13] = sp; BODY[o + 14] = inc;
   return nBody++;
 }
+// Comets: one to three on long tilted orbits round the system's centre, whose ice boils into a head of gas and two
+// tails when they swing in near the star. A comet's orbit: semi-major axis (o+11), eccentricity (o+8), the turn of its
+// nearest point (o+9), tilt (o+14), mean anomaly at 0 (o+12) and how fast it grows (o+13).
+function addComets(ix, iy, iz) {
+  const h = (k) => hash3(ix, iy, iz, k), nc = 1 + (h(150) * 2.99 | 0), rs = BODY[3];
+  for (let c = 0; c < nc && nBody < 16; c++) {
+    const e = 0.55 + 0.27 * h(154 + c), a = max(5e5 + 1.5e6 * h(151 + c), rs * 6 / (1 - e));
+    addBody(0, 0, 0, 500 + 1000 * h(157 + c), 6, 300 + c, 0, 0, e, h(160 + c) * TAU, -2, a, h(163 + c) * TAU, TAU / (1500 + 2500 * h(166 + c)) * (h(169 + c) < 0.5 ? -1 : 1), (h(172 + c) - 0.5) * 1.6);
+  }
+}
+// where on its orbit comet o is at eccentric anomaly E (into CPO, from the system's centre)
+function cometPos(o, E) {
+  const a = BODY[o + 11], e = BODY[o + 8], w = BODY[o + 9], i = BODY[o + 14];
+  const x = a * (cos(E) - e), y = a * sqrt(1 - e * e) * sin(E), u = x * cos(w) - y * sin(w), v = x * sin(w) + y * cos(w);
+  CPO[0] = u; CPO[1] = v * sin(i); CPO[2] = v * cos(i);
+}
 // the bodies of the system in cell (ix, iy, iz) into BODY; body 0 is always its (first) star
 function fillSystem(ix, iy, iz) {
   nBody = 0; sysX = ix; sysY = iy; sysZ = iz; starOf(ix, iy, iz, TS, 0);
@@ -231,6 +247,7 @@ function fillSystem(ix, iy, iz) {
     addBody(0, 0, 0, 5000, 2, 21, 4, 0, 0.8, 0.46, 0, 3.4e5, 1.0, 0.0006, 0.05, 0, 1);         // a scorched world near the sun: lava seas
     addBody(0, 0, 0, 14000, 2, 33, 2, 0, 1.2, 0.22, 0, 1.6e6, 4.0, 0.0002, 0.08, 0.22, 0.15);  // a desert world, frozen at the poles
     addBody(0, 0, 0, 22000, 2, 45, 3, 1, 1.0, 0.42, 0, 2.8e6, 2.2, 0.0001, -0.06, 1, 0.1);     // a ringed ice world, frozen all over
+    addComets(0, 0, 0);
     return;
   }
   const h = (k) => hash3(ix, iy, iz, k), rs = TS[3]; let par = 0;
@@ -251,11 +268,22 @@ function fillSystem(ix, iy, iz) {
       ice, pal === 4 ? 1 : vu < 0.45 ? 0.15 + 0.7 * h(141 + p) : 0);
     if (h(110 + p) < 0.5) addBody(0, 0, 0, R * (0.06 + 0.08 * h(120 + p)), 3, p + 3, 0, 0, 0, 0, k, R * (ring ? 5 : 3.2), h(130 + p) * TAU, 0.03, 0.2);
   }
+  addComets(ix, iy, iz);
 }
 // where every body of the current system is at time t
 function moveBodies(t) {
   for (let i = 0, o = 0; i < nBody; i++, o += 16) {
     const par = BODY[o + 10]; if (par === -1) continue;
+    if (BODY[o + 4] === 6) {
+      // Kepler's equation, a few rounds; then which way it moves and how awake it is (the nearer the star, the more)
+      const M = BODY[o + 12] + BODY[o + 13] * t, e = BODY[o + 8]; let E = M;
+      for (let k = 0; k < 6; k++) E = M + e * sin(E);
+      cometPos(o, E); const px = CPO[0], py = CPO[1], pz = CPO[2]; cometPos(o, E + 1e-3 * Math.sign(BODY[o + 13]));
+      const vx = CPO[0] - px, vy = CPO[1] - py, vz = CPO[2] - pz, vl = hypot(vx, vy, vz) || 1, r = hypot(px, py, pz);
+      BODY[o] = scx + px; BODY[o + 1] = scy + py; BODY[o + 2] = scz + pz;
+      CV[i * 4] = vx / vl; CV[i * 4 + 1] = vy / vl; CV[i * 4 + 2] = vz / vl; CV[i * 4 + 3] = clamp((1.5e6 - r) / 1.1e6, 0, 1);
+      continue;
+    }
     const a = BODY[o + 12] + BODY[o + 13] * t, r = BODY[o + 11], q = par * 16;
     BODY[o] = (par < 0 ? scx : BODY[q]) + cos(a) * r; BODY[o + 1] = (par < 0 ? scy : BODY[q + 1]) + BODY[o + 14] * sin(a) * r; BODY[o + 2] = (par < 0 ? scz : BODY[q + 2]) + sin(a) * r;
   }
@@ -435,6 +463,7 @@ function spaceUniforms(m) {
     m[k] = BODY[q] - CAMU[0]; m[k + 1] = BODY[q + 1] - CAMU[1]; m[k + 2] = BODY[q + 2] - CAMU[2]; m[k + 3] = BODY[q + 3];
     m[k + 4] = i === bound ? 5 : BODY[q + 4]; m[k + 5] = BODY[q + 5]; m[k + 6] = BODY[q + 6]; m[k + 7] = BODY[q + 7];
     m[k + 8] = BODY[q + 8]; m[k + 9] = BODY[q + 9]; m[k + 10] = BODY[q + 15]; m[k + 11] = VOLC[i];
+    if (BODY[q + 4] === 6) for (let j = 0; j < 4; j++) m[k + 8 + j] = CV[i * 4 + j];
     let ax = BODY[0] - BODY[q], ay = BODY[1] - BODY[q + 1], az = BODY[2] - BODY[q + 2]; const al = hypot(ax, ay, az) || 1;
     m[k + 12] = ax / al; m[k + 13] = ay / al; m[k + 14] = az / al;
   }
@@ -537,6 +566,17 @@ const howFar = (d) => d < 1e3 ? (d | 0) + ' m' : d < 1e6 ? (d / 1e3).toFixed(1) 
   : d < 1e10 ? (d / 1e7).toFixed(1) + ' light-years' : d < 1e13 ? ((d / 1e7) | 0).toLocaleString('en') + ' light-years' : d < 1e16 ? (d / 1e13).toFixed(2) + ' million light-years' : (d / 1e16).toFixed(2) + ' billion light-years';
 // 4 times a second, not in the frame loop: names the body nearest the middle of the view
 const HT = new Float64Array(4), BT = new Float64Array(4), TGT = new Float64Array(4);
+const cometName = (i) => 'Comet ' + nameOf(sysX, sysY, sysZ, 20 + i);
+// the comet whose gas tail the camera is in ('' if none)
+function cometIn() {
+  for (let i = 0, o = 0; i < nBody; i++, o += 16) {
+    const act = CV[i * 4 + 3]; if (BODY[o + 4] !== 6 || act < 0.03) continue;
+    let ax = BODY[o] - BODY[0], ay = BODY[o + 1] - BODY[1], az = BODY[o + 2] - BODY[2]; const al = hypot(ax, ay, az); ax /= al; ay /= al; az /= al;
+    const vx = CAMU[0] - BODY[o], vy = CAMU[1] - BODY[o + 1], vz = CAMU[2] - BODY[o + 2], s = vx * ax + vy * ay + vz * az;
+    if (s > 0 && s < 7e5 * act && hypot(vx - ax * s, vy - ay * s, vz - az * s) < 4000 + 0.06 * s) return cometName(i);
+  }
+  return '';
+}
 let HN = '', BN = '', tgtName = '';
 function label() {
   if (F[CY] < 300) { TGT[0] = 0; return ''; }
@@ -553,7 +593,7 @@ function label() {
   for (let i = 0, o = 0; i < nBody; i++, o += 16) {
     const t = BODY[o + 4], home = !sysX && !sysY && !sysZ;
     if (t === 4) continue;
-    see(BODY[o], BODY[o + 1], BODY[o + 2], BODY[o + 3], t === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9) + ', ' + KIND[sysT]) : t === 3 ? 'Moon'
+    see(BODY[o], BODY[o + 1], BODY[o + 2], t === 6 ? BODY[o + 3] * 30 : BODY[o + 3], t === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9) + ', ' + KIND[sysT]) : t === 3 ? 'Moon' : t === 6 ? cometName(i)
       : home && i === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + i) + ', ' + WORLD[BODY[o + 6]], i === bound && F[CY] < 0.3 * BODY[o + 3], 1, i, 0, 0);
   }
   const ix = round(CAMU[0] / SYS), iy = round(CAMU[1] / SYS), iz = round(CAMU[2] / SYS);
