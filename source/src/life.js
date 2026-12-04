@@ -190,7 +190,7 @@ function share(i) {
   }
   SHARE.wet = wet; SHARE.froz = froz; SHARE.folk = folk;
   nFlora = 0; FLORA.fill(0);
-  folk.forEach((f, k) => putHomes(f.name, k, f.age));
+  folk.forEach((f, k) => putHomes(f.name, k, f.age)); if (folk.length === 1) putHomes(folk[0].name, 1, folk[0].age);
   [L.trees, L.bushes, L.fungi, minerals].forEach((l, cls) => l.forEach((name) => putFlora(name, cls)));
   nBeast = 0; BEASTS.fill(0); L.land.forEach(putBeast);
   for (const b of L.water) if (BEAST[b]) putBeast(b);

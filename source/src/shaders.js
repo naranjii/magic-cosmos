@@ -1658,6 +1658,31 @@ fn landP(xz: vec2f, R: f32, sd: u32, amp: f32, sea: f32, v: f32) -> f32 {
   return mix(-70., mix(4., h, ss(180., 950., r)), ss(175., 180., r));
 }
 fn landH(xz: vec2f) -> f32 { return landP(xz, g.pl.x, u32(g.pl.y), g.pl.z, g.pl2.w, g.pl3.y); }
+// Towns: the middle of the settlement of cell tc (x, y) and what it is (z: 0 none, 1 lived in, 2 a ruin); whether the
+// ground there can carry one is asked apart (okT), for that costs the height of the land.
+fn townC(tc: vec2i, nsi: i32, ts: f32, sd: u32) -> vec3f {
+  let hh = lh(tc.x, tc.y, nsi, sd + 180u);
+  if (hh >= .55) { return vec3f(0.); }
+  return vec3f((vec2f(tc) + .3 + .4 * vec2f(lh(tc.x, tc.y, nsi, sd + 181u), lh(tc.x, tc.y, nsi, sd + 182u))) * ts, select(1., 2., hh >= .45));
+}
+fn okT(c: vec2f) -> bool { let hC = landH(c); return hC > 2. && hC < 140. && length(c) > 320.; }
+fn roadD(p: vec2f, a: vec3f, b: vec3f) -> f32 {
+  if (a.z == 0. || b.z == 0.) { return 1e9; }
+  let ab = b.xy - a.xy; return length(p - a.xy - ab * clamp(dot(p - a.xy, ab) / dot(ab, ab), 0., 1.));
+}
+// how bare the ground at p is trodden: the yard of a town, and the roads to the towns of the four cells next to it
+fn trod(p: vec2f) -> f32 {
+  let per = 6.2831853 * g.pl.x; let nS = max(floor(per / 640. + .5), 1.); let ts = per / nS; let nsi = i32(nS); let sd = u32(g.pl.y);
+  let tc = vec2i(floor(p / ts)); let A = townC(tc, nsi, ts, sd); var t = 0.;
+  if (A.z > 0.) { let d = length(p - A.xy); if (d < 52.) { if (okT(A.xy)) { t = ss(52., 14., d) * select(.7, .3, A.z > 1.5); } } }
+  let pw = p + 7. * vec2f(sin(p.y * .023), sin(p.x * .019)); var dm = 1e9; var a = A; var b = A;
+  let B = townC(tc + vec2i(1, 0), nsi, ts, sd); var d = roadD(pw, A, B); if (d < dm) { dm = d; b = B; }
+  let C = townC(tc + vec2i(0, 1), nsi, ts, sd); d = roadD(pw, A, C); if (d < dm) { dm = d; b = C; }
+  let D = townC(tc - vec2i(1, 0), nsi, ts, sd); d = roadD(pw, D, A); if (d < dm) { dm = d; b = D; }
+  let E = townC(tc - vec2i(0, 1), nsi, ts, sd); d = roadD(pw, E, A); if (d < dm) { dm = d; b = E; }
+  if (dm < 3.6) { if (okT(a.xy) && okT(b.xy)) { t = max(t, ss(3.6, 1.6, dm) * .7); } }
+  return t;
+}
 // how frozen the planet is at map latitude z: ice spreads from the poles over the share ice of the globe
 fn frozenK(z: f32, R: f32, ice: f32) -> f32 { if (ice > .995) { return 1.; } return ss(1. - ice - .015, 1. - ice + .015, abs(sin(z / R))); }
 // the odds that kind s of the planet's ground cover (see fl) grows at p0, where the ground is h high, its normal has
@@ -1745,6 +1770,11 @@ struct LO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
       let cover = min(wood * 1.6, 1.);
       alb = mix(alb * (1. - .5 * cover), wc / wood * (.3 + .3 * hg), cover * .85 * ss(700., 1500., dist));
     }
+  }
+  // where people live the ground is trodden bare, and old roads run from town to town, also to those that stand empty
+  if ((i32(g.an[21].w) / 10000) % 10 == 6 && dist < 1500. && h > .5) {
+    let tr = trod(i.wp.xz) * ss(.6, .82, up) * ss(1500., 900., dist);
+    alb = mix(alb, (alb * .35 + vec3f(.15, .115, .08)) * (.7 + .5 * hg), tr * (.75 + .25 * hg));
   }
   // by night the land keeps a little of the nebula's light
   var c = alb * (SUNA * dk * sat(dot(n, L)) * 1.15 * (1. - .55 * g.pl3.z) + ambA(vec3f(0.), n) * dk * .7 * (1. - .25 * g.pl3.z) + vec3f(.05, .04, .09) * (1. - dk));
@@ -1909,32 +1939,46 @@ const W_BAKE = S_B + LAND_FN + FLN + BEN + /*wgsl*/`
   // Settlements: the land is cut into cells about 640 m wide; in some of them one of the planet's peoples has
   // built, round a middle that lies on dry, lowish ground. who: which people; dC: how far this point is from the middle
   let nS = max(floor(per / 640. + .5), 1.); let ts = per / nS; let tc = vec2i(floor(p0 / ts)); let nsi = i32(nS);
-  var town = 0.; var who = 0.; var dC = 1e9; var mid = false;
-  if (lh(tc.x, tc.y, nsi, sd + 180u) < .45) {
+  // History that can be seen: one town in six stands empty and in ruins (the chronicle says why); every town buries
+  // its dead together at one side (gv: how thickly the graves stand here); and by three in ten a battle was fought,
+  // where stones stand for the fallen round a tall one (mon: this is its cell).
+  var town = 0.; var who = 0.; var dC = 1e9; var mid = false; var ruin = false; var gv = 0.; var mon = false; var clr = 0.; let th = lh(tc.x, tc.y, nsi, sd + 180u);
+  if (th < .55) {
     let ctr = (vec2f(tc) + .3 + .4 * vec2f(lh(tc.x, tc.y, nsi, sd + 181u), lh(tc.x, tc.y, nsi, sd + 182u))) * ts; let hC = landH(ctr);
     if (hC > 2. && hC < 140. && length(ctr) > 320.) {
-      town = 1.; dC = length(p0 - ctr); who = step(.5, lh(tc.x, tc.y, nsi, sd + 183u)); mid = all(vec2i(floor(ctr / CS)) == c);
+      town = 1.; ruin = th >= .45; dC = length(p0 - ctr); who = step(.5, lh(tc.x, tc.y, nsi, sd + 183u)); mid = all(vec2i(floor(ctr / CS)) == c);
+      // (the woods stand back from the graves and from the field: clr)
+      let ga = lh(tc.x, tc.y, nsi, sd + 185u) * 6.2831853; let gd = vec2f(cos(ga), sin(ga)); let dg = length(p0 - ctr - gd * 78.);
+      clr = ss(30., 18., dg);
+      if (!far) { gv = ss(17., 13., dg) * .7; }
+      if (lh(tc.x, tc.y, nsi, sd + 184u) < .3) {
+        let bc = ctr - gd * 100.; let db = length(p0 - bc); clr = max(clr, ss(44., 30., db));
+        if (!far) { gv = max(gv, ss(29., 20., db) * .25); mon = all(vec2i(floor(bc / CS)) == c); }
+      }
     }
   }
-  var acc = 0.; var pick = -1.; let ns = i32(g.bn.w) % 32;
+  var acc = 0.; var pick = -1.; let ns = i32(g.bn.w) % 32; var flag = 0.;
   for (var s = 0; s < ns; s++) {
     let q = g.fl[s * 4 + 3]; var w = 0.;
     if (q.w >= 4.) {
       // buildings: the great one in the middle, the others thick about it and thinning to the edge
       if (town > 0. && abs(q.w - 4. - who) < .25 && h < 200.) {
         if (q.x > .5) { w = select(0., 10., mid); }
+        else if (mon) { w = 10.; }
+        else if (gv > 0.) { w = gv * step(.72, up); }
         else if (up > .9 && !mid) { w = g.fl[s * 4 + 2].w * select(1., 6., far) * ss(q.y, q.y * .35, dC) * step(7., dC); }
       }
     } else {
       // (the woods stand back from a settlement)
-      w = floraW(s, p0, h, up, cold, vf) * mix(1., ss(40., 120., dC), town);
+      w = floraW(s, p0, h, up, cold, vf) * mix(1., ss(40., 120., dC), town) * (1. - clr);
       if (far) { w = select(0., min(w * 1.8, 1.), q.w < 1.); }
     }
     w = min(w, 10.);
     acc += w;
-    if (pick < 0. && h3 < acc) { pick = f32(s); }
+    if (pick < 0. && h3 < acc) { pick = f32(s); if (q.w >= 4.) { flag = select(select(select(0., 1., ruin), 2., gv > 0. && q.x < .5), 3., mon && q.x < .5); } }
   }
-  return vec4f(h, pick, .75 + .5 * h4, fract(h4 * 57.) * 6.2831853);
+  // (a building's size carries what it is: 8 more for a ruin, 16 for a grave, 24 for a battle stone)
+  return vec4f(h, pick, .75 + .5 * h4 + 8. * flag, fract(h4 * 57.) * 6.2831853);
 }
 // the animals: two pixels per animal (see BEN): its ground, kind, size and what it is doing (0 wandering, 1 grazing,
 // 2 hunting, 3 fleeing, 4 eating), then where it is and which way it goes
@@ -2024,11 +2068,12 @@ fn lean(v: vec3f, d: vec2f, cs: vec2f) -> vec3f {
   let s = i32(tx.y + .5) * 4; let A = g.fl[s]; let shape = i32(A.x); var ef = 1. - ss(.8, 1., length(vec2f(ij) - 63.5) / 64.);
   if (CS > 10.) { ef *= ss(.8, 1., length(cp.xy - g.cam.xz) / 352.); }
   if (ef < .02) { return o; }
-  let sc = ef * tx.z * select(1., select(1.7, 1.25, g.fl[s + 3].w >= 4.), CS > 10.);
+  let hk = i32(floor(tx.z / 8.));
+  let sc = ef * (tx.z - 8. * f32(hk)) * select(1., select(1.7, 1.25, g.fl[s + 3].w >= 4.), CS > 10.);
   let H = A.y * sc; let cr = A.w * sc; let part = i32(round(nq.w * 8.));
   var q: vec3f; var nn = nq.xyz; var ao = 1.; var fa = 0.; var col = g.fl[s + 2].rgb; var glow = 0.; var col0 = col; var wl = vec3f(0.);
   if (part == 0) {
-    let th = TRH[shape];
+    let th = select(TRH[shape], 1., hk > 1);
     if (th <= 0.) { return o; }
     var rr = A.z * sc * mix(1., select(.55, .9, shape > 10), p.y);
     if (shape == 4) { rr = A.z * sc * (.5 + .6 * sin(3.1 * sqrt(p.y))); }
@@ -2038,7 +2083,16 @@ fn lean(v: vec3f, d: vec2f, cs: vec2f) -> vec3f {
     // walls: faces that show, and lit from within
     if (shape > 10) { col *= 1.15; fa = 2.; glow = g.fl[s + 1].w; ao = .3 + .7 * sat(p.y * H * th / 1.6); wl = vec3f(atan2(p.z, p.x), p.y * H * th, 1.); }
     if (shape == 8) { glow = g.fl[s + 1].w * .25; }
+    if (hk == 1) {
+      // a ruin: the walls stand to uneven heights, the roof is gone
+      let f = .2 + .55 * hs(floor(atan2(p.z, p.x) * 2.5) * 7.3 + h1 * 91.); q.y = p.y * H * th * f - .25; wl.y *= f;
+    } else if (hk > 1) {
+      // a grave: a slab of stone; a battle stone: a tall one
+      let big = hk == 3; let gr = ef * select(.5, .85, big) * (1. - select(.15, .5, big) * p.y);
+      q = vec3f(p.x * gr, ef * p.y * select(1. + .8 * h1, 6.5, big) - .2, p.z * gr * select(.32, 1., big)); fa = 1.; wl = vec3f(0.); ao = .45 + .55 * p.y;
+    }
   } else {
+    if (hk > 0) { return o; }
     let l = shape * 4 + part - 1; let LA = LOA[l]; let LB = LOB[l];
     if (LB.x <= 0.) { return o; }
     let kind = i32(LB.z); var v = p; let t = p.y * .5 + .5; let e = p.xz / max(length(p.xz), 1e-4);
@@ -2061,6 +2115,7 @@ fn lean(v: vec3f, d: vec2f, cs: vec2f) -> vec3f {
     if (g.fl[s + 3].w < 2.) { col = mix(col, PALS[i32(g.pl.w) * 9 + 3] * 1.5, .2); }
     if (shape > 10) { fa = 1.; glow *= .25; }
   }
+  if (hk > 0) { glow = 0.; col = mix(col, vec3f(.34, .33, .31) * (.8 + .4 * h1), select(.55, .92, hk > 1)); }
   let ya = tx.w; let cy = cos(ya); let sy = sin(ya);
   q = vec3f(q.x * cy - q.z * sy, q.y, q.x * sy + q.z * cy); nn = vec3f(nn.x * cy - nn.z * sy, nn.y, nn.x * sy + nn.z * cy);
   // the wind
@@ -2094,25 +2149,39 @@ fn lean(v: vec3f, d: vec2f, cs: vec2f) -> vec3f {
   let na = select(B.y * 1.4, -.75, still); var hd = vec3f(bl * .5 + hr * .6 + B.x * sc * cos(na), y0 + B.x * sc * sin(na) + br * .2, 0.);
   var q: vec3f; var nn = nq.xyz; var col = g.an[s + 2].rgb * .7; var ao = .6 + .4 * nq.y; var pc = part;
   // a person stands upright: the head over the shoulders, skin where the robe does not cover (each a shade of its own)
-  if (folk) { hd = vec3f(bl * .2, y0 + br * 1.05 + hr * .8, 0.); if (part != 2) { col = mix(vec3f(.5, .36, .27), vec3f(.2, .13, .1), fract(f32(c.x * 7 + c.y * 13 + c.z * 5) * .381)) * 1.3; } }
+  let hw = fract(f32(c.x * 5 + c.y * 3 + c.z * 7) * .618); let skin = mix(vec3f(.5, .36, .27), vec3f(.2, .13, .1), fract(f32(c.x * 7 + c.y * 13 + c.z * 5) * .381)) * 1.3;
+  let cloth = col * (.8 + .5 * fract(f32(c.x * 3 + c.y * 5 + c.z * 11) * .273));
+  if (folk) { hd = vec3f(bl * .08, y0 + br * 1.08 + hr * .8, 0.); col = skin; }
   if (part == 0) {
     // a deep chest, a belly drawn up behind, a back that rises a little between
     let u = p.x; let dn = step(p.y, 0.);
     q = vec3f(0., y0 + bq * .07 * (1. - u * u), 0.) + p * vec3f(bl * .5, bq * (1. + .16 * u * dn), bq * .9 * (1. + .1 * u));
     q.z += sin(ph + u * 2.2) * br * .16 * low * mv;
+    // (a person's chest stands upright, broad at the shoulders, and is clothed)
+    if (folk) { q = vec3f(0., y0 + br * .15, 0.) + p * vec3f(bq * .42, br * .9, bq * .58 * (1. + .2 * p.y)); col = cloth; pc = 13; }
   } else if (part == 1) {
     // the head narrows to a muzzle
     let mz = max(p.x, 0.) * select(1., .25, folk);
     q = hd + vec3f(p.x * hr * (1.15 + .55 * mz), p.y * hr * (1. - .38 * mz) - mz * hr * .14, p.z * hr * (1. - .45 * mz));
+    // hair over the top and the back of the head: dark, brown, fair or grey
+    if (folk) { let hq = fract(f32(c.x * 11 + c.y * 17 + c.z * 3) * .4142); var hair = vec3f(.07, .055, .05); if (hq > .45) { hair = vec3f(.24, .15, .08); } if (hq > .75) { hair = vec3f(.46, .36, .2); } if (hq > .9) { hair = vec3f(.44, .43, .42); }
+      col = mix(col, hair, ss(-.1, .1, p.y * .8 - p.x * .75 - .3)); }
   } else if (part == 2) {
     if (extra == 0) { return o; }
     q = vec3f(0., y0 + br * .3, 0.) + p * vec3f(bl * .52, bq * select(1.2, 1.45, extra == 1), bq * 1.3);
-    if (folk) { q = vec3f(0., y0 - br * .25, 0.) + p * vec3f(bl * .62, bq * 1.45, bq * 1.08) * (1. - .25 * p.y); col *= .8 + .5 * fract(f32(c.x * 3 + c.y * 5 + c.z * 11) * .273); pc = 13; }
+    if (folk) {
+      // the robe: it hangs from the shoulders, drawn in at the belt, wide at the hem (a short tunic on some), and
+      // the hem swings with the step
+      let e = p.xz / max(length(p.xz), 1e-4); let t = .5 - .5 * p.y; let top = y0 + br * 1.08; let bot = mix(y0 - ll - br + .2 * ll, y0 - br * .95, step(.72, hw));
+      let rr = br * mix(.78, .95, t) * (1. - .16 * exp(-(t - .4) * (t - .4) * 123.)) * min(1., sqrt(max(1. - p.y * p.y, 0.)) * mix(1.7, 4., t));
+      q = vec3f(e.x * rr * .8 + sin(ph) * ll * .1 * t * t * mv, mix(top, bot, t), e.y * rr); nn = normalize(vec3f(e.x, .3, e.y)); col = cloth; pc = 13;
+    }
     else if (extra == 2) { q += nq.xyz * br * .07 * sin(p.x * 9. + 1.) * sin(p.y * 8.) * sin(p.z * 9. + 2.); pc = 15; }
     col *= select(1.15, .55, extra == 1);
   } else if (part == 3) {
     // the neck: thick at the shoulders, hanging a little on its way to the head
-    let a = vec3f(bl * .38, y0 + br * .2, 0.);
+    var a = vec3f(bl * .38, y0 + br * .2, 0.);
+    if (folk) { a = vec3f(0., y0 + br * .8, 0.); }
     q = mix(a, hd, p.y) - vec3f(0., sin(p.y * 3.14159) * B.x * sc * .1, 0.) + vec3f(0., p.x, p.z) * mix(min(br * .62, hr * 1.15), hr * .62, p.y); nn = vec3f(0., nq.x, nq.z);
   } else if (part == 4) {
     // the tail: it hangs in a curve and a wave runs down it
@@ -2127,7 +2196,7 @@ fn lean(v: vec3f, d: vec2f, cs: vec2f) -> vec3f {
     let lp = ph + f32((j & 1) ^ (row & 1)) * 3.14159;
     let sw = sin(lp) * ll * .35;
     // the foot is lifted as it swings forward; the leg bends at the knee, thick above and thin below, on a paw
-    let hip = vec3f(x, y0 - br * .3, side * br * .6); let foot = vec3f(x + sw, y0 - ll - br + max(cos(lp), 0.) * ll * .16 * mv, side * br * (.75 + .9 * low));
+    let hip = vec3f(x, y0 - br * .3, side * br * select(.6, .34, folk)); let foot = vec3f(x + sw, y0 - ll - br + max(cos(lp), 0.) * ll * .16 * mv, side * br * (.75 + .9 * low));
     let kb = select(1., -1., rows > 1 && row == rows - 1);
     let rr = max(br * .3, .035) * mix(.36, 1., p.y * p.y) * (1. + .35 * step(p.y, .01));
     q = mix(foot, hip, p.y) + vec3f(kb * ll * .13, ll * .1 * low, side * ll * .35 * low) * sin(p.y * 3.14159) + vec3f(p.x, 0., p.z) * rr; col *= .72; ao = .45 + .55 * p.y;
@@ -2136,9 +2205,18 @@ fn lean(v: vec3f, d: vec2f, cs: vec2f) -> vec3f {
     let k = part - 11; let side = f32(k & 1) * 2. - 1.; let t = p.y; let ring = vec3f(p.x, 0., p.z);
     if (folk) {
       // arms: they swing against the legs
-      if (k > 1) { return o; }
-      let sh = vec3f(0., y0 + br * .6, side * br * .95); let sw = sin(ph + f32(k) * 3.14159) * ll * .3;
-      q = mix(sh, sh + vec3f(sw, -ll * .78, side * br * .15), t) + vec3f(.06 * sin(t * 3.14159) * ll, 0., 0.) + ring * max(br * .16, .03) * (1. - .3 * t); pc = 11;
+      if (k > 1) {
+        // what some carry: a staff in the right hand, or a jar on the head
+        if (k == 2 && hw < .3) { q = vec3f(ll * .28, (y0 + br * 1.5) * t, br * 1.15) + ring * .022; pc = 14; }
+        else if (k == 3 && hw > .3 && hw < .5) { q = hd + vec3f(0., hr * (.85 + 1.5 * t), 0.) + ring * hr * (.55 + .5 * sin(t * 2.6)); col = vec3f(.42, .25, .17); pc = 12; }
+        else { return o; }
+      } else {
+        // arms in sleeves to below the elbow: they swing against the legs; the one with the staff holds it out
+        let sh = vec3f(0., y0 + br * .66, side * br * .66); var sw = sin(ph + f32(k) * 3.14159) * ll * .3;
+        if (k == 1 && hw < .3) { sw = ll * .3; }
+        q = mix(sh, sh + vec3f(sw, -ll * .76, side * br * .22), t) + vec3f(.06 * sin(t * 3.14159) * ll, 0., 0.) + ring * max(br * .13, .03) * mix(1.15, .7, t) * (1. + .4 * step(.95, t)); pc = 11;
+        col = mix(cloth, skin, step(.66, t));
+      }
     } else if (feat == 1 && k < 2) {
       let e = hr * (1. + 1.4 * ss(.6, 1.2, A.z / max(A.x, .01)));
       q = hd + vec3f(-hr * .25, hr * .65, side * hr * .55) + vec3f(-.45 * t, 1.05 * t, side * .4 * t) * e + vec3f(p.x * .22, 0., p.z) * hr * .42 * sin(3.14159 * (.18 + .82 * t)); pc = 11;
@@ -2163,7 +2241,7 @@ fn lean(v: vec3f, d: vec2f, cs: vec2f) -> vec3f {
   nn = vec3f(nn.x * d.x - nn.z * d.y, nn.y, nn.x * d.y + nn.z * d.x);
   let wp = vec3f(P.x, tx.x, P.y) + w;
   o.wp = wp; o.n = nn; o.lp = (q - vec3f(0., y0, 0.)) / max(bl, .05) * 6. + f32(c.z) * 3.1; o.col = vec4f(col, g.an[s + 2].w); o.k = vec2f(0., ao);
-  o.an = vec4f(p, f32(1 + pc + 16 * pat));
+  o.an = vec4f(p, f32(1 + pc + 16 * pat + select(0, 128, folk)));
   o.cp = g.vp * vec4f(bend(wp), 1.);
   return o;
 }
@@ -2201,7 +2279,10 @@ fn lean(v: vec3f, d: vec2f, cs: vec2f) -> vec3f {
     }
     if (pt == 1) {
       let a = normalize(i.an.xyz); let de = length(a - normalize(vec3f(.5, .34, .72 * sign(a.z))));
-      eye = ss(.2, .15, de); c3 = mix(c3, vec3f(.012), max(eye, ss(.84, .93, a.x) * ss(-.5, -.1, a.y) * .8)) * mix(1., .6, ss(.3, .2, de) * (1. - eye));
+      eye = ss(.2, .15, de); var nose = ss(.84, .93, a.x) * ss(-.5, -.1, a.y) * .8;
+      // (a person: smaller eyes that look ahead, a mouth, no dark nose)
+      if (pa >= 8) { let dp = length(a - normalize(vec3f(.8, .12, .42 * sign(a.z)))); eye = ss(.11, .075, dp); nose = ss(.035, .015, abs(a.y + .33)) * ss(.2, .12, abs(a.z)) * step(0., a.x) * .6; }
+      c3 = mix(c3, vec3f(.012), max(eye, nose)) * mix(1., .6, ss(.3, .2, de) * (1. - eye) * step(f32(pa), 7.5));
     } else if (pt == 2) {
       let uv = i.an.xz * 2.6 + i.an.y; let rw = floor(uv.y); let f = abs(fract(vec2f(uv.x + .5 * rw, uv.y)) - .5); let mx = max(f.x, f.y);
       c3 *= (1. - .6 * ss(.4, .49, mx)) * (.8 + .5 * ss(.5, .1, mx)); bsp = .5;

@@ -7,7 +7,7 @@
 **Then pick a star and go there.** Every bright steady point in the sky is a sun with planets of its own, and you can land on them and dive into their seas.
 
 One continuous world in your browser: a kelp forest under water, floating islands in a pink and blue sky, a band of glowing mist, and above it an asteroid belt turning around a crystal monolith under a ringed giant.
-All of it is made by code: no images, no 3D models, no sound files. The whole world fits in **one 289 KB HTML file**.
+All of it is made by code: no images, no 3D models, no sound files. The whole world fits in **one 296 KB HTML file**.
 
 Magic Cosmos is built on [Abyssal Garden](https://github.com/Noniv/abyssal-garden) by Maksymilian Dendura, which supplies the renderer and the whole underwater world. This project adds everything above the surface.
 
@@ -53,7 +53,8 @@ The sound follows you up: the deep rumble and the bubbles stay in the water, the
 | Scan | `F` names what the middle of the view rests on at once (from 350 m, or 900 m with the close-up) and shows its card |
 | Stop / land | `X` full stop; `G` goes down to the ground below |
 | Hold the close-up | `C` (when the survey is closed) |
-| Speed | The **mouse wheel** flies slower or faster (an eighth to eight times) |
+| Speed | The **mouse wheel** flies slower or faster (a sixty-fourth to sixty-four times); holding `Z` or `Ctrl` creeps at a sixteenth, to come to rest at something (with `Ctrl` held the browser keeps its own shortcuts, so `Ctrl`+`W` closes the tab: `Z` is the safe one). Between the galaxies the speed follows the distance to the nearest one, so the flight slows as you come to a galaxy and you can fly into it |
+| In the far map | `Shift` turns finely; the view goes right over the poles; what is picked is whatever lies nearest the ring in the middle (a thin line ties the two); `E` turns the map about what is picked, `Q` about you again. What is further than the scale being read stays in the picture, fainter, as the sky behind it |
 | Clean view | `P` hides everything written over the view |
 | Jump to a viewpoint | `1` to `6` in the ocean, `7` `8` `9` `0` above it (first island, among the islands, the belt, the water world) |
 | Menu | `Esc` releases the mouse and opens the menu; **Resume** takes you back |
@@ -79,6 +80,7 @@ Where a planet has enough to eat a people arises on it (the home planet always h
 - **A language of its own**: its sounds, the shape of its words, and a word for everything that lives and lies on its planet. Some words are old; others were forged by one being from two plainer words ("swift-tooth") and spread. A town has a few words nobody else uses, known to those their forger shared them with.
 - **Resources**: every animal, plant, mineral and insect yields something (hide, bone, antler, wool, wood, fruit, ore, lamp oil), and what a people can make depends on its age and on what its planet gives: a bone and obsidian sword, an iron scimitar, a goblet of shell, a coffin of spiral pine, a musket. A few works are remembered by name.
 - **Beings**: each town is lived through year by year from its founding. People are born to parents, take up a trade (often a parent's), wed, have children, make things, go on journeys, fight in the planet's wars, live through its eruptions and droughts, and die. So everyone has a family, a temper, tastes, a fear, a friend, sometimes someone they cannot forgive, and a mood that follows from the last few years. They walk their settlements; look at one, or at a house, and the card says who it is, what they are doing and how they feel.
+- **History you can see**: one town in six stands in ruins, left in a year and for a reason its chronicle gives; every town has its graves at one side, and each grave is someone who lived there (look at one to read who); where a battle was fought, stones stand round a tall one and tell of the war; old roads run from town to town over trodden ground.
 - **Three chronicles**, in the survey's fifth tab (`←` `→` change whose telling, `↑` `↓` the being):
   - **The world** tells what happened, with the true numbers.
   - **Each people** tells the same years in its own words and its own count of years: disasters have names, an early mind sees a will behind them, a high mind counts the dead and doubts the songs; in war each side is in the right, and the dead are counted differently.

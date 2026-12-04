@@ -238,10 +238,10 @@ const TW = { ix: 0, iz: 0, x: 0, z: 0, k: 0, d: 0 };
 function townAt(x, z) {
   const o = bound * 16, R = BODY[o + 3], sd = BODY[o + 5], per = TAU * R, nS = max(floor(per / 640 + 0.5), 1), ts = per / nS; let bd = 400;
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-    const ix = floor(x / ts) + dx, iz = floor(z / ts) + dz; if (lhash(ix, iz, nS, sd + 180) >= 0.45) continue;
+    const ix = floor(x / ts) + dx, iz = floor(z / ts) + dz, th = lhash(ix, iz, nS, sd + 180); if (th >= 0.55) continue;
     const cx = (ix + 0.3 + 0.4 * lhash(ix, iz, nS, sd + 181)) * ts, cz = (iz + 0.3 + 0.4 * lhash(ix, iz, nS, sd + 182)) * ts, d = hypot(cx - x, cz - z);
     if (d >= bd) continue; const y = landH(cx, cz); if (!(y > 2 && y < 140 && hypot(cx, cz) > 320)) continue;
-    bd = d; TW.ix = ix; TW.iz = iz; TW.x = cx; TW.z = cz; TW.k = lhash(ix, iz, nS, sd + 183) < 0.5 ? 0 : 1; TW.d = d;
+    bd = d; TW.ix = ix; TW.iz = iz; TW.x = cx; TW.z = cz; TW.k = lhash(ix, iz, nS, sd + 183) < 0.5 ? 0 : 1; TW.d = d; TW.ruin = th >= 0.45; TW.nS = nS; TW.sd = sd;
   }
   return bd < 400;
 }
@@ -249,10 +249,18 @@ const ILL = ['of a fever', 'of a fall', 'of a winter cough', 'of the lung-rot', 
 const TRIP = ['walked to the edge of the ice and back', 'followed a herd for a season', 'climbed the highest hill in sight to see what lay beyond', 'went down the river to where it ends', 'spent a winter with strangers', 'looked for the place the old songs speak of, and did not find it'];
 // A town lived through, year by year, from its founding (or 170 years back) to now: who was born to whom, who wed,
 // what they made and named, what the world did to them, how they died. P holds everyone who ever lived there.
-function mkTown(G, ix, iz, k) {
-  const C = G.cult[min(k, G.cult.length - 1)], L = C.L, seed = (C.seed ^ Math.imul(ix, 9973) ^ Math.imul(iz, 31337)) | 0, r = rng(seed), now = G.now, M = G.M;
+// A town that stands in ruins (ruin) was lived through the same way up to the year it was left: after a disaster or a
+// war of the world's history if there was one, else when its wells failed.
+function mkTown(G, ix, iz, k, ruin) {
+  const C = G.cult[min(k, G.cult.length - 1)], L = C.L, seed = (C.seed ^ Math.imul(ix, 9973) ^ Math.imul(iz, 31337)) | 0, r = rng(seed), M = G.M;
+  let now = G.now, rs = null;
+  if (ruin) {
+    const es = G.ev.filter((e) => (HARM[e.t] || e.t === 'war') && e.y > C.arose + 40 && e.y < G.now - 12), e = es.length ? pk(r, es) : null;
+    now = e ? (e.y2 || e.y) + 1 : G.now - 15 - (r() * 90 | 0);
+    rs = { y: now, e, s: !e ? 'when its wells failed' : e.t === 'war' ? 'after the fighting at ' + e.at : 'after ' + disName(C, e) };
+  }
   const name = cap(word(L, 'T' + ix + ',' + iz, 2, 3)), founded = min(now - 30, C.arose + (r() * (now - C.arose) * 0.8 | 0)), y0 = max(founded, now - 170);
-  const P = [], T = { name, C, founded, P, live: [], items: [], words: [], seed, ix, iz, stores: '' };
+  const P = [], T = { name, C, founded, P, live: [], items: [], words: [], seed, ix, iz, stores: '', ruin: rs, left: 0, read: null };
   const add = (b, fa, mo, clan) => { const p = { id: P.length, n: cap(word(L, 'P' + seed + ':' + P.length, 2, 3)), s: r() < 0.5 ? 0 : 1, b, d: 0, why: null, fa, mo, sp: -1, wid: -1, ch: [], clan, tr: '', c: r(), q: r(), w: r(), t: r(), h: r(), ev: [], war: null, from: '' }; P.push(p); return p; };
   const pool = (a) => { const o = TRADE.filter((t) => t[1] <= a).map((t) => t[0]); for (const b of BENT[C.f.name]) o.push(b, b, b); return o; };
   const evY = new Map(); for (const e of G.ev) if (e.y >= y0 && e.y <= now && (HARM[e.t] || e.t === 'comet')) { if (!evY.has(e.y)) evY.set(e.y, []); evY.get(e.y).push(e); }
@@ -295,15 +303,35 @@ function mkTown(G, ix, iz, k) {
     if (grown < 4 && y < now - 5) for (let j = 0; j < 2; j++) { const p = add(y - 19 - (r() * 9 | 0), -1, -1, cap(word(L, 'clan' + y + seed, 1, 2))); p.s = j; p.tr = pk(r, pool(age)); p.from = cap(word(L, 'T' + (r() * 4 | 0), 2, 3)); if (j) { p.sp = p.id - 1; P[p.id - 1].sp = p.id; } }
   }
   T.live = P.filter((p) => !p.d);
+  // (of a ruin the dead are who can be read; the others walked away)
+  if (ruin) { T.left = T.live.length; T.live = []; T.read = P.filter((p) => p.d); if (!T.read.length) T.read = P.slice(0, 1); } else T.read = T.live;
   // who each is close to and who each cannot stand; whom a forger shared a word with (in time everyone knows it)
   for (const p of T.live) { const o = T.live.filter((q) => q.id !== p.id && q.id !== p.sp && abs(q.b - p.b) < 15); p.fr = o.length ? pk(r, o).id : -1; p.ri = o.length > 1 && p.t > 0.45 ? pk(r, o).id : -1; if (p.ri === p.fr) p.ri = -1; }
   for (const w of T.words) w.to = T.live.filter((q) => q.id !== w.by && (now - w.y > 25 || q.fr === w.by || P[w.by].fr === q.id || q.sp === w.by || q.fa === w.by || q.mo === w.by || r() < (now - w.y) / 40)).map((q) => q.id);
   // what lies in its stores
   const st = []; for (const [k, u] of [['wood', 'loads of # wood'], ['hide', '# hides'], ['wool', 'bales of # wool'], ['fish', 'baskets of #'], ['berries', 'jars of #'], ['fruit', 'baskets of # fruit'], ['metal', 'ingots of #'], ['gem', 'pouches of #']]) if (M[k].length && r() < 0.7) st.push(`${2 + (r() * 40 | 0)} ${u.replace('#', pk(r, M[k]).replace(' shoal', ''))}`);
-  T.stores = st.join(' · ') || 'little: what each house keeps for itself';
+  T.stores = ruin ? 'nothing: what was left was carried off, or rotted' : st.join(' · ') || 'little: what each house keeps for itself';
   return T;
 }
-function town(G, ix, iz, k) { const key = ix + ',' + iz; let T = G.towns.get(key); if (!T) G.towns.set(key, T = mkTown(G, ix, iz, k)); return T; }
+function town(G, ix, iz, k, ruin) { const key = ix + ',' + iz; let T = G.towns.get(key); if (!T) G.towns.set(key, T = mkTown(G, ix, iz, k, ruin)); return T; }
+const diedOf = (C, p) => { const wy = p.why; return !wy ? 'no one knows how' : typeof wy === 'string' ? wy : wy.t === 'war' ? 'in the fighting at ' + wy.at : 'in ' + disName(C, wy); };
+// What a ruin, a grave or a battle stone the view rests on (pkC 8, 9, 10) has to tell: RL.T the town, RL.p who lies
+// there, RL.w the war the stones stand for. The graves at a town's one side are its own dead; those round the tall
+// stone on the other side are of the ones who fell in that war.
+const RL = { T: null, p: null, w: null };
+function relic() {
+  if (bound < 0 || !PH[0] || pkC < 8) return false;
+  const G = saga(bound); if (!G.cult.length || !townAt(PH[1], PH[2])) return false;
+  const T = RL.T = town(G, TW.ix, TW.iz, TW.k, TW.ruin), a = lhash(TW.ix, TW.iz, TW.nS, TW.sd + 185) * TAU, hh = lhash(pkX, pkZ, 1048576, 78);
+  const field = pkC === 10 || hypot(PH[1] - TW.x + cos(a) * 100, PH[2] - TW.z + sin(a) * 100) < 45, dead = T.P.filter((p) => p.d && p.d <= SAGA.now);
+  RL.p = RL.w = null;
+  if (field) {
+    const fell = dead.filter((p) => p.why && p.why.t === 'war'), ws = G.ev.filter((e) => e.t === 'war');
+    RL.w = fell.length ? fell[(lhash(TW.ix, TW.iz, TW.nS, TW.sd + 186) * fell.length) | 0].why : ws.length ? ws[(lhash(TW.ix, TW.iz, TW.nS, TW.sd + 186) * ws.length) | 0] : null;
+    const of = fell.filter((p) => p.why === RL.w); if (of.length && hh < 0.6) RL.p = of[(hh / 0.6 * of.length) | 0];
+  } else if (dead.length) RL.p = dead[(hh * dead.length) | 0];
+  return true;
+}
 
 // what is on a being's mind now, from what the last years did to it
 function mood(T, p) {
@@ -342,15 +370,15 @@ function words(T, p) {
 const kin = (T, id) => id < 0 ? 'unknown' : T.P[id].n + (T.P[id].d ? ' †' : '');
 // a being's chronicle: who it is, and its life as it would tell it
 function bio(T, p) {
-  const G = SAGA, C = T.C, now = G.now, a = now - p.b, r = rng(T.seed ^ p.id * 31), M = G.M, hunt = G.L.land.find((b) => DIET[b] === 1);
+  const G = SAGA, C = T.C, now = G.now, a = (p.d || now) - p.b, r = rng(T.seed ^ p.id * 31), M = G.M, hunt = G.L.land.find((b) => DIET[b] === 1);
   const food = M.fruit.concat(M.berries, M.food, M.fish, M.hide), eat = food.length ? pk(r, food) : 'bread', eatW = called(C, eat), eatN = eat.replace(' shoal', '');
   const stuff = pk(r, [...M.gem, ...M.metal, 'shell', 'bone', 'clay']), fear = pk(r, [hunt ? 'the ' + hunt : 'the dark', 'deep water', G.v > 0.3 ? 'the mountain’s fire' : 'thunder', 'strangers', 'being forgotten']);
-  let h = `<div class=pp><b>${p.n}</b><small>of clan ${p.clan} · ${a} years · ${a < 14 ? 'child' : p.tr} · ${T.name}</small>`
+  let h = `<div class=pp><b>${p.n}</b><small>of clan ${p.clan} · ${p.d ? 'lived ' : ''}${a} years · ${a < 14 ? 'child' : p.tr} · ${T.name}</small>`
     + `<p>${p.c > 0.65 ? 'Brave' : p.c < 0.3 ? 'Timid' : 'Steady'}, ${p.q > 0.65 ? 'curious' : p.q < 0.3 ? 'set in old ways' : 'practical'}, ${p.w > 0.6 ? 'warm' : p.w < 0.3 ? 'cold to most' : 'slow to trust'}, ${p.t > 0.65 ? 'quick to anger' : 'even-tempered'}.</p>`
-    + `<p><small>Now</small> ${doing(T, p)}. <small>Feels</small> ${mood(T, p)}.</p>`
+    + (p.d ? `<p><small>Died</small> ${now - p.d} years ago, ${diedOf(C, p)}.</p>` : `<p><small>Now</small> ${doing(T, p)}. <small>Feels</small> ${mood(T, p)}.</p>`)
     + `<p><small>Born to</small> ${p.fa < 0 ? 'people of ' + (p.from.length > 5 ? p.from : 'another place') : kin(T, p.mo) + ' and ' + kin(T, p.fa)}${p.sp >= 0 ? ` · <small>wed to</small> ${kin(T, p.sp)}` : p.wid >= 0 ? ` · <small>widowed of</small> ${T.P[p.wid].n}` : ''}${p.ch.length ? ` · <small>children</small> ${p.ch.map((c) => kin(T, c)).join(', ')}` : ''}</p>`
     + `<p><small>Loves to eat</small> ${BEAST[eat] ? 'roast ' : ''}${eatN} (“${eatW.w}”) · <small>has a taste for</small> things of ${stuff} · <small>fears</small> ${fear}</p>`
-    + (p.fr >= 0 ? `<p><small>Closest to</small> ${T.P[p.fr].n}, ${T.P[p.fr].tr || 'a child'}${p.ri >= 0 ? ` · <small>cannot forgive</small> ${T.P[p.ri].n}` : ''}</p>` : '');
+    + (p.fr >= 0 && !p.d ? `<p><small>Closest to</small> ${T.P[p.fr].n}, ${T.P[p.fr].tr || 'a child'}${p.ri >= 0 ? ` · <small>cannot forgive</small> ${T.P[p.ri].n}` : ''}</p>` : '');
   const ws = words(T, p); if (ws.length) h += `<p><small>Words of this town it knows</small><br>${ws.join('<br>')}</p>`;
   h += '</div><table class=cr>';
   const ls = [], line = (y, s) => ls.push([y, `<tr><td>${y - p.b < 1 ? 'born' : 'at ' + (y - p.b)}</td><td>${s}</td></tr>`]);
@@ -379,13 +407,15 @@ const HB = { T: null, p: null };
 function houseBeing() {
   if (bound < 0 || !PH[0] || (pkC !== 4 && pkC !== 7)) return false;
   const G = saga(bound); if (!G.cult.length || !townAt(PH[1], PH[2])) return false;
+  if (TW.ruin) return false;
   const T = town(G, TW.ix, TW.iz, TW.k); if (!T.live.length) return false;
   HB.T = T; HB.p = T.live[(lhash(pkX, pkZ, 1048576, 77) * T.live.length) | 0]; return true;
 }
 function chronicle(i) {
   const G = saga(i), nv = 1 + G.cult.length + (bound === i ? 2 : 0); svV = ((svV % nv) + nv) % nv;
-  const here = bound === i && G.cult.length && townAt(F[CX], F[CZ]), T = here ? town(G, TW.ix, TW.iz, TW.k) : null;
+  const here = bound === i && G.cult.length && townAt(F[CX], F[CZ]), T = here ? town(G, TW.ix, TW.iz, TW.k, TW.ruin) : null;
   if (T && houseBeing() && HB.T === T && HB.p !== hbLast) { hbLast = HB.p; svB = T.live.indexOf(HB.p); }
+  if (T && pkC === 9 && relic() && RL.T === T && RL.p && RL.p !== hbLast) { hbLast = RL.p; if (T.ruin) svB = T.read.indexOf(RL.p); }
   const key = G.key + svV + ':' + svB + ':' + (T ? T.name : '') + ((F[TIME] / 120) | 0) + (UB[73] > 0.12 ? 2 : UB[73] > -0.1 ? 1 : 0);
   if (key === sgKey) return sgHTML;
   const V = ['The world', ...G.cult.map((C) => 'The ' + C.f.name), ...(bound === i ? ['This town', 'One being'] : [])];
@@ -403,13 +433,13 @@ function chronicle(i) {
   } else if (!T) h += '<p class=nt>No settlement within reach. Go to one (its lights show at night) to read its people.</p>';
   else if (svV === G.cult.length + 1) {
     const a = ageAt(T.C, G.now);
-    h += `<div class=pp><b>${T.name}</b><small>a town of the ${T.C.f.name} · founded ${G.now - T.founded} years ago · ${T.live.length} living, ${T.P.length - T.live.length} in its graves</small>`
+    h += `<div class=pp><b>${T.name}</b><small>${T.ruin ? `a ruin of the ${T.C.f.name} · stood ${T.ruin.y - T.founded} years · empty for ${G.now - T.ruin.y}, left ${T.ruin.s} · ${T.left} walked away, ${T.P.length - T.left} lie in its graves` : `a town of the ${T.C.f.name} · founded ${G.now - T.founded} years ago · ${T.live.length} living, ${T.P.length - T.live.length} in its graves`}</small>`
       + `<p><small>In its stores</small> ${T.stores}</p>`
       + `<p><small>Made here and remembered</small><br>${T.items.filter((x) => x.nm).slice(-4).map((x) => `${x.nm} (“${x.g}”): ${x.s}, by ${T.P[x.by].n}, ${G.now - x.y} y ago`).join('<br>') || 'nothing yet that has a name'}</p>`
-      + `<p><small>Its makers can now make</small> ${[0, 1, 2, 3].map((j) => craft(rng(T.seed + j * 17), G.M, a, TRADE[(j * 5) % TRADE.length][0])).filter((s, j, l) => l.indexOf(s) === j).join(', ')}</p>`
-      + (T.words.length ? `<p><small>Words only this town has</small><br>${T.words.map((w) => `“${w.w}” (${w.g}) for the ${w.n}, forged by ${T.P[w.by].n} ${G.now - w.y} y ago; ${w.to.length + 1} use it`).join('<br>')}</p>` : '') + '</div><table class=cr>';
-    T.live.forEach((p, k) => { h += `<tr data-b=${k}${k === svB ? ' class=on' : ''}><td>${p.n}</td><td>${G.now - p.b}</td><td>${G.now - p.b < 14 ? 'child' : p.tr}</td><td>${mood(T, p)}</td></tr>`; });
+      + (T.ruin ? '' : `<p><small>Its makers can now make</small> ${[0, 1, 2, 3].map((j) => craft(rng(T.seed + j * 17), G.M, a, TRADE[(j * 5) % TRADE.length][0])).filter((s, j, l) => l.indexOf(s) === j).join(', ')}</p>`)
+      + (T.words.length ? `<p><small>Words only this town has</small><br>${T.words.map((w) => `“${w.w}” (${w.g}) for the ${w.n}, forged by ${T.P[w.by].n} ${G.now - w.y} y ago; ${T.ruin ? 'no one uses it now' : w.to.length + 1 + ' use it'}`).join('<br>')}</p>` : '') + '</div><table class=cr>';
+    T.read.forEach((p, k) => { const a = (p.d || G.now) - p.b; h += `<tr data-b=${k}${k === svB ? ' class=on' : ''}><td>${p.n}</td><td>${a}</td><td>${a < 14 ? 'child' : p.tr}</td><td>${p.d ? 'died ' + diedOf(T.C, p) : mood(T, p)}</td></tr>`; });
     h += '</table><p class=nt>↑ ↓ pick one, → reads that life.</p>';
-  } else { svB = ((svB % T.live.length) + T.live.length) % T.live.length; h += bio(T, T.live[svB]) + '<p class=nt>↑ ↓ the next being of this town. Look at a house to meet who lives in it.</p>'; }
+  } else { const n = T.read.length; svB = ((svB % n) + n) % n; h += bio(T, T.read[svB]) + (T.ruin ? '<p class=nt>↑ ↓ the next of those who lie here. Look at a grave to read who it was.</p>' : '<p class=nt>↑ ↓ the next being of this town. Look at a house to meet who lives in it.</p>'); }
   sgKey = key; return sgHTML = h;
 }

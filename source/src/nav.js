@@ -9,7 +9,8 @@
 //   K             marks the place the camera is at in the logbook
 //   F             scans what the middle of the view rests on (a kind not yet known is known at once, if near enough)
 //   X             full stop          G   down to the ground below          C   close-up held on or let go
-//   P             hides everything written over the view          wheel   flies slower or faster
+//   P             hides everything written over the view          wheel   flies slower or faster (1/64 to 64 times)
+//   Z or Ctrl     held: creeps, a sixteenth of the speed, to come to rest at something
 // Runs after main.js (its top level runs once main.js has set everything up and before the first frame).
 var mB = 0, mZ = 0, THR = 1, zLock = 0;
 const AP = new Float64Array(4), APS = new Float64Array(6), APS2 = new Float64Array(16), PJ = new Float64Array(3), PH = new Float64Array(4);
@@ -28,20 +29,25 @@ addEventListener('mouseup', (e) => { if (e.button === 0) mB = 0; else if (e.butt
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('wheel', (e) => {
   if (mapOn) mapZ = clamp(mapZ * Math.exp(e.deltaY * 0.0015), 0.02, 6e7);
-  else if (!menu) { THR = clamp(THR * Math.exp(-e.deltaY * 0.0012), 0.125, 8); toast('Speed × ' + (THR < 1 ? THR.toFixed(2) : THR.toFixed(1))); }
+  else if (!menu) { THR = clamp(THR * Math.exp(-e.deltaY * 0.0012), 1 / 64, 64); toast('Speed × ' + (THR < 1 ? THR.toFixed(2) : THR.toFixed(1)) + (THR > 1.02 || THR < 0.98 ? ' · Z or Ctrl creeps' : '')); }
 }, { passive: true });
 $('v').addEventListener('click', (e) => {
   const t = e.target.closest('[data-t]'), v = e.target.closest('[data-v]'), b = e.target.closest('[data-b]');
   if (t) svTab = +t.dataset.t; if (v) svV = +v.dataset.v; if (b) { svB = +b.dataset.b; svV++; }
 });
-let mapIn = 0, mapOut = 0, mapL = 0, mapR = 0;
+let mapIn = 0, mapOut = 0, mapL = 0, mapR = 0, mapF = 0;
+// the map's middle, from the camera, in star cells: where it is (0-2, eased) and where it is going (3-5)
+const MPV = new Float64Array(6);
 // keys for this file; true when the key is taken
 function navKey(e, v) {
   const c = e.code;
   if (mapOn) {
     if (c === 'KeyW') { mapIn = v; return true; } if (c === 'KeyS') { mapOut = v; return true; }
     if (c === 'KeyA') { mapL = v; return true; } if (c === 'KeyD') { mapR = v; return true; }
-    if (c === 'KeyQ' || c === 'KeyE' || c === 'ShiftLeft' || c === 'ShiftRight') return true;
+    if (c === 'ShiftLeft' || c === 'ShiftRight') { mapF = v; return true; }
+    // E: the map turns about what is picked from now on (so what lies round it can be lined up); Q: about you again
+    if (c === 'KeyE') { if (v && sel >= 0) { const A = selM === 4 ? MNB : selM === 0 ? MS : selM === 1 ? GP : selM === 2 ? WG : GWP, q = sel * (selM === 4 || selM === 2 ? 6 : selM === 0 ? 5 : 4); MPV[3] = A[q]; MPV[4] = A[q + 1]; MPV[5] = A[q + 2]; } return true; }
+    if (c === 'KeyQ') { if (v) MPV[3] = MPV[4] = MPV[5] = 0; return true; }
     if (v && (c === 'Enter' || c === 'Space')) { mapGo(); return true; }
     if (v && c === 'KeyN') { closeMap(); return true; }
     return false;
@@ -211,7 +217,7 @@ function grab(dt) {
     PK[0] = x; PK[1] = z; PK[2] = b; PK[3] = fl ? 1 : 0; PK[4] = be ? 1 : 0; pkBusy = false;
   }, () => { pkBusy = false; });
 }
-const CLSI = ['🌳', '🌿', '🍄', '💎', '🏠', '🏠', '🐾', '☺'], CLSN = ['tree', 'bush', 'fungus', 'mineral', 'building', 'building', 'animal', 'being'], DOING = ['', ' · grazing', ' · hunting', ' · fleeing', ' · eating'];
+const CLSI = ['🌳', '🌿', '🍄', '💎', '🏠', '🏠', '🐾', '☺', '🏚', '☗', '⚔'], CLSN = ['tree', 'bush', 'fungus', 'mineral', 'building', 'building', 'animal', 'being', 'ruin', 'grave', 'battle stone'], DOING = ['', ' · grazing', ' · hunting', ' · fleeing', ' · eating'];
 function pickAt() {
   PH[0] = 0; pkC = -1;
   if (bound < 0 || F[CY] > 1500 || F[CY] < 0.3) return '';
@@ -234,11 +240,11 @@ function pickAt() {
       const q = (j * 128 + i) * 4, kind = PF[q + 1]; if (kind < 0) continue;
       const cx = b0x + i, cz = b0z + j, px = (cx + 0.15 + 0.7 * lhash(cx, cz, 1048576, sd)) * 5.5, pz = (cz + 0.15 + 0.7 * lhash(cx, cz, 1048576, sd + 1)) * 5.5;
       const tc = ((px - ox) * dx + (pz - oz) * dz) / (hl * hl); if (tc < 0 || tc > best) continue;
-      const s = kind | 0, f = s * 16, sc = PF[q + 2] * (1 - sst(0.8, 1, hypot(i - 63.5, j - 63.5) / 64)), rad = max(FLORA[f + 3] * 0.8, FLORA[f + 2]) * sc + 0.3;
+      const s = kind | 0, f = s * 16, fg = (PF[q + 2] / 8) | 0, sc = (PF[q + 2] - 8 * fg) * (1 - sst(0.8, 1, hypot(i - 63.5, j - 63.5) / 64)), rad = fg > 1 ? (fg > 2 ? 1.3 : 0.7) : max(FLORA[f + 3] * 0.8, FLORA[f + 2]) * sc + 0.3;
       const ex = ox + dx * tc - px, ez = oz + dz * tc - pz, d2 = ex * ex + ez * ez; if (d2 > rad * rad) continue;
       const w = sqrt(rad * rad - d2) / hl, y1 = ry(tc - w), y2 = ry(tc + w), base = PF[q] - 0.3;
-      if (max(y1, y2) < base || min(y1, y2) > base + FLORA[f + 1] * sc + 0.3) continue;
-      const te = max(tc - w, 0); if (te < best) { best = te; bn = FLNAME[s]; bc = FLCLS[s] > 3 ? 4 : FLCLS[s]; pkX = cx; pkZ = cz; }
+      if (max(y1, y2) < base || min(y1, y2) > base + (fg > 1 ? (fg > 2 ? 6.5 : 1.6) : FLORA[f + 1] * sc * (fg ? 0.7 : 1)) + 0.3) continue;
+      const te = max(tc - w, 0); if (te < best) { best = te; bn = fg > 2 ? 'battle stone' : fg > 1 ? 'grave' : fg ? 'ruined ' + FLNAME[s] : FLNAME[s]; bc = fg ? 7 + fg : FLCLS[s] > 3 ? 4 : FLCLS[s]; pkX = cx; pkZ = cz; }
     }
   }
   if (PK[4] && PK[2] === bound) {
@@ -254,12 +260,14 @@ function pickAt() {
   PH[0] = 1; PH[1] = ox + dx * best; PH[2] = oz + dz * best; PH[3] = best;
   if (bc < 0) { phName = water ? 'the water' : 'this place'; return (water ? '🌊 water' : '⛰ ground · ' + (max(landH(PH[1], PH[2]), 0) | 0) + ' m above the sea') + ' · ' + howFar(best); }
   phName = bn; lookN = best < scanR() ? bn : ''; pkN = bn; pkC = bc; pkD = best; pkDo = doing;
+  if (bc > 7) { lookN = ''; return CLSI[bc] + ' ' + (bc === 9 && relic() && RL.p ? 'grave of ' + RL.p.n : bn) + ' · ' + howFar(best); }
   if (bc === 7) { lookN = ''; return houseBeing() ? `☺ ${HB.p.n} of ${HB.T.name}, ${SAGA.now - HB.p.b < 14 ? 'a child' : HB.p.tr} · ${howFar(best)}` : `☺ one of the ${bn} · ${howFar(best)}`; }
   return CLSI[bc] + ' ' + (SEEN.has(bn) ? bn + (bc === 6 ? DOING[doing] : '') : 'unknown ' + CLSN[bc] + (best < scanR() ? ' · hold the view on it, or F' : mZ ? ' · come closer' : ' · come closer, or look closer (right button)')) + ' · ' + howFar(best);
 }
 // F: what the view rests on is scanned at once
 function scanAt() {
-  if (pkC === 7) toast(houseBeing() ? `${HB.p.n}: ${mood(HB.T, HB.p)}` : 'A being');
+  if (pkC > 7) toast(pkC === 9 && relic() && RL.p ? `Here lies ${RL.p.n} of ${RL.T.name}` : pkN[0].toUpperCase() + pkN.slice(1));
+  else if (pkC === 7) toast(houseBeing() ? `${HB.p.n}: ${mood(HB.T, HB.p)}` : 'A being');
   else if (pkC >= 0 && pkN) {
     if (pkD > scanR()) toast('Too far to scan: come closer, or look closer (right button)');
     else if (discover(pkN)) { toast(`✦ New discovery: ${pkN} · ${SEEN.size} of ${ALLN} known`); logMark('d', pkN[0].toUpperCase() + pkN.slice(1)); }
@@ -279,7 +287,21 @@ function card() {
   if (pkC >= 0 && PH[0] && !AP[0]) {
     const n = pkN, known = SEEN.has(n), l = LOOK[n], b = BEAST[n];
     title = known ? n : 'Unknown ' + CLSN[pkC]; sub = CLSN[pkC] + ' · ' + howFar(pkD);
-    if (pkC === 7) { title = 'One of the ' + n; if (houseBeing()) { const p = HB.p, a = SAGA.now - p.b; title = p.n; sub = `of clan ${p.clan} · ${HB.T.name} · ${howFar(pkD)}`; row('Is', `${a < 14 ? 'a child' : an(p.tr)}, ${a} years`); row('Now', doing(HB.T, p)); row('Feels', mood(HB.T, p)); if (p.sp >= 0) row('Wed to', HB.T.P[p.sp].n); row('Life', 'I, then the Chronicle tab'); } }
+    if (pkC > 7) {
+      // what was: a ruin, a grave, a battle stone
+      title = n[0].toUpperCase() + n.slice(1);
+      if (relic()) {
+        const T = RL.T, p = RL.p, w = RL.w, now = SAGA.now, dead = T.P.filter((x) => x.d).length;
+        if (pkC === 8) { sub = `of ${T.name} · ${howFar(pkD)}`; row('Built by', 'the ' + T.C.f.name); row('Stood', `${T.ruin.y - T.founded} years`); row('Empty', `${now - T.ruin.y} years: left ${T.ruin.s}`); row('Its people', `${T.left} walked away, ${dead} lie in its graves`); row('Its story', 'I, then the Chronicle tab'); }
+        else if (pkC === 9 && p) { title = p.n; sub = `a grave at ${T.name} · ${howFar(pkD)}`; row('Was', `${p.d - p.b < 14 ? 'a child' : an(p.tr)} of clan ${p.clan}`); row('Lived', `${p.d - p.b} years`); row('Died', `${now - p.d} years ago, ${diedOf(T.C, p)}`); if (p.ch.length) row('Left', `${p.ch.length} ${p.ch.length > 1 ? 'children' : 'child'}`); }
+        else {
+          if (pkC === 9) title = 'A stone for one who fell';
+          sub = `near ${T.name} · ${howFar(pkD)}`;
+          if (w) { row('Marks', `the fighting at ${w.at}, ${now - w.y} years ago`); row('What happened', truth(w)); const f = T.P.filter((x) => x.why === w).length; if (f) row('Of ' + T.name, `${f} fell`); }
+          else row('Marks', 'a fight no chronicle remembers');
+        }
+      }
+    } else if (pkC === 7) { title = 'One of the ' + n; if (houseBeing()) { const p = HB.p, a = SAGA.now - p.b; title = p.n; sub = `of clan ${p.clan} · ${HB.T.name} · ${howFar(pkD)}`; row('Is', `${a < 14 ? 'a child' : an(p.tr)}, ${a} years`); row('Now', doing(HB.T, p)); row('Feels', mood(HB.T, p)); if (p.sp >= 0) row('Wed to', HB.T.P[p.sp].n); row('Life', 'I, then the Chronicle tab'); } }
     else if (!known) row('Scan', pkD < scanR() ? 'press F' : 'out of range');
     else if (b) {
       const k = BNAME.indexOf(n), p = k >= 0 ? POP[k] : 1;
@@ -489,6 +511,7 @@ function buildWeb() {
 }
 let mc = 1, ms = 0, mcp2 = 1, msp = 0;
 function mproj(x, y, z) {
+  x -= MPV[0]; y -= MPV[1]; z -= MPV[2];
   const x1 = mc * x - ms * z, z1 = ms * x + mc * z, y1 = mcp2 * y - msp * z1, z2 = msp * y + mcp2 * z1, dep = mD + z2;
   if (dep < mD * 0.04) return false;
   const f = ovH * 0.9 / dep; PJ[0] = ovW * 0.5 + x1 * f; PJ[1] = ovH * 0.5 - y1 * f; PJ[2] = dep;
@@ -499,9 +522,12 @@ function drawMap(a) {
   const dpr = devicePixelRatio || 1, W2 = ovW, H2 = ovH;
   X2.shadowBlur = 0; X2.globalAlpha = a * 0.92; X2.fillStyle = '#04020c'; X2.fillRect(0, 0, W2, H2);
   mc = cos(myaw); ms = sin(myaw); mcp2 = cos(mpit); msp = sin(mpit);
-  const aSys = a * (1 - sst(0.06, 0.8, mD)), aSt = a * (1 - sst(60, 380, mD)), aGal = a * sst(30, 400, mD) * (1 - sst(1.5e5, 9e5, mD)), aWeb = a * sst(4e4, 4e5, mD) * (1 - sst(4e6, 2.4e7, mD)), aGW = a * sst(1.2e6, 9e6, mD);
+  const aSys = a * (1 - sst(0.06, 0.8, mD)), aSt = a * (1 - sst(60, 380, mD)), aGal = a * (0.3 + 0.7 * sst(30, 400, mD)) * (1 - sst(1.5e5, 9e5, mD)), aWeb = a * (0.3 + 0.7 * sst(4e4, 4e5, mD)) * (1 - sst(4e6, 2.4e7, mD)), aGW = a * (0.14 + 0.86 * sst(1.2e6, 9e6, mD));
+  // (what is further than the scale being read stays in the picture, fainter, as the sky behind it: the galaxy behind
+  // the stars, the galaxies behind the galaxy, the great web behind them)
   const mode = mD < 450 ? 0 : mD < 6e4 ? 1 : mD < 4e6 ? 2 : 3;
-  let bs = -1, bd = 40 * dpr, bm = mode;
+  // the pick is whatever lies nearest the ring in the middle, from as far as 120 px: a thin line ties the two
+  let bs = -1, bd = 120 * dpr, bm = mode;
   // the system: its orbits, at the map's scale
   if (aSys > 0.01) {
     X2.lineWidth = dpr; X2.globalAlpha = aSys * 0.7;
@@ -524,8 +550,8 @@ function drawMap(a) {
     X2.stroke();
     for (let i = 0; i < nWG; i++) {
       const q = i * 6; if (!mproj(WG[q], WG[q + 1], WG[q + 2])) continue;
-      const s = max(1.2 * dpr, WG[q + 3] * ovH * 0.9 / PJ[2] * 0.6);
-      X2.globalAlpha = aWeb * min(1, 0.35 + 3e5 / PJ[2]); X2.fillStyle = WCOL[WG[q + 5] | 0];
+      const s = max(1.2 * dpr, WG[q + 3] * ovH * 0.9 / PJ[2] * 0.6); if (s > ovH * 0.45) continue; // (the one the eye is inside of)
+      X2.globalAlpha = aWeb * min(1, 0.35 + 3e5 / PJ[2]) * (1 - sst(0.2, 0.45, s / ovH)); X2.fillStyle = WCOL[WG[q + 5] | 0];
       if (s < 3 * dpr) X2.fillRect(PJ[0] - s / 2, PJ[1] - s / 2, s, s); else { X2.beginPath(); X2.ellipse(PJ[0], PJ[1], s, s * (WG[q + 4] === 2 ? 0.75 : 0.4), myaw + i, 0, TAU); X2.fill(); }
       if (mode === 2) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2); if (dd < bd) { bd = dd; bs = i; bm = 2; } }
     }
@@ -581,7 +607,14 @@ function drawMap(a) {
   X2.font = `${12 * dpr}px ui-monospace,Consolas,monospace`; X2.textAlign = 'center'; X2.fillStyle = '#f6efff';
   if (sel >= 0) {
     const ok = selM === 4 ? mproj(MNB[sel * 6], MNB[sel * 6 + 1], MNB[sel * 6 + 2]) : selM === 0 ? mproj(MS[sel * 5], MS[sel * 5 + 1], MS[sel * 5 + 2]) : selM === 1 ? mproj(GP[sel * 4], GP[sel * 4 + 1], GP[sel * 4 + 2]) : selM === 2 ? mproj(WG[sel * 6], WG[sel * 6 + 1], WG[sel * 6 + 2]) : mproj(GWP[sel * 4], GWP[sel * 4 + 1], GWP[sel * 4 + 2]);
-    if (ok) { const s = 10 * dpr; X2.strokeStyle = '#ffe6a8'; X2.strokeRect(PJ[0] - s, PJ[1] - s, 2 * s, 2 * s); X2.fillText(selTxt, PJ[0], PJ[1] - s - 6 * dpr); }
+    if (ok) {
+      const s = 10 * dpr, ex = PJ[0] - W2 / 2, ey = PJ[1] - H2 / 2, el = hypot(ex, ey); X2.strokeStyle = '#ffe6a8'; X2.strokeRect(PJ[0] - s, PJ[1] - s, 2 * s, 2 * s); X2.fillText(selTxt, PJ[0], PJ[1] - s - 6 * dpr);
+      if (el > 22 * dpr) { X2.globalAlpha = a * 0.3; X2.beginPath(); X2.moveTo(W2 / 2 + ex / el * 8 * dpr, H2 / 2 + ey / el * 8 * dpr); X2.lineTo(PJ[0] - ex / el * s, PJ[1] - ey / el * s); X2.stroke(); X2.globalAlpha = a; }
+    }
+  }
+  // where you are, when the map has been centred on something else
+  if (hypot(MPV[0], MPV[1], MPV[2]) > 0.02 * mD && mproj(0, 0, 0)) {
+    { const s = 5 * dpr; X2.strokeStyle = '#9fe8ff'; X2.fillStyle = '#9fe8ff'; X2.beginPath(); X2.moveTo(PJ[0], PJ[1] - s); X2.lineTo(PJ[0] + s, PJ[1]); X2.lineTo(PJ[0], PJ[1] + s); X2.lineTo(PJ[0] - s, PJ[1]); X2.closePath(); X2.stroke(); X2.fillText('you', PJ[0], PJ[1] + s + 14 * dpr); X2.fillStyle = '#f6efff'; }
   }
   const lv = mD < 1.5 ? 0 : mD < 450 ? 1 : mD < 1.5e5 ? 2 : mD < 4e6 ? 3 : 4;
   for (let k = 0; k < 5; k++) { X2.globalAlpha = a * (k === lv ? 1 : 0.35); X2.fillText(LEVELS[k], W2 / 2 + (k - 2) * 150 * dpr, 34 * dpr); }
@@ -590,7 +623,8 @@ function drawMap(a) {
   X2.globalAlpha = a * 0.7; X2.strokeStyle = '#f6efff'; X2.lineWidth = dpr; X2.beginPath(); X2.moveTo(24 * dpr, H2 - 52 * dpr); X2.lineTo(24 * dpr + bw, H2 - 52 * dpr); X2.moveTo(24 * dpr, H2 - 56 * dpr); X2.lineTo(24 * dpr, H2 - 48 * dpr); X2.moveTo(24 * dpr + bw, H2 - 56 * dpr); X2.lineTo(24 * dpr + bw, H2 - 48 * dpr); X2.stroke();
   X2.textAlign = 'start'; X2.fillText(nice < 1 ? (nice * 63241 | 0).toLocaleString('en') + ' times the sun\'s distance' : howFar(nice * 1e7), 24 * dpr, H2 - 62 * dpr); X2.textAlign = 'center';
   X2.globalAlpha = a * 0.75; X2.fillText(mapWhere, W2 / 2, 56 * dpr);
-  X2.globalAlpha = a * 0.7; X2.fillText('mouse turns · wheel or W S zoom · click or Enter travels to what is picked · N closes', W2 / 2, H2 - 24 * dpr);
+  X2.globalAlpha = a * 0.7; X2.fillText('mouse turns (Shift: finely) · wheel or W S zoom · N closes', W2 / 2, H2 - 40 * dpr);
+  X2.fillText('E turns the map about what is picked, Q about you · click or Enter travels there', W2 / 2, H2 - 22 * dpr);
   X2.textAlign = 'start';
 }
 function openMap() {
@@ -599,9 +633,9 @@ function openMap() {
   const G = nGL ? GL : null;
   const wB = webB(round(mcx / GW), round(mcy / GW), round(mcz / GW)), onW = wB < 0.02 ? 'at the edge of a great void' : wB < 0.3 ? 'on a wall of galaxies' : wB < 0.75 ? 'on a thread of the cosmic web' : 'in a supercluster';
   mapWhere = (glIn > 0.01 && G ? `you are in ${regionOf(mcx, mcy, mcz)} of ${galName(G[13], G[14], G[15])}, ${GKIND[G[4]] === 'elliptical' ? 'an' : 'a'} ${GKIND[G[4]]} galaxy` : 'you are between the galaxies') + ', ' + onW;
-  mapOn = true; release(); if (mapK < 0.05) { lD = Math.log(0.05); myaw = F[YAW]; mpit = 0.45; } mapZ = 30; sel = -1;
+  mapOn = true; release(); if (mapK < 0.05) { lD = Math.log(0.05); myaw = F[YAW]; mpit = 0.45; MPV.fill(0); } mapZ = 30; sel = -1;
 }
-function closeMap() { mapOn = false; mapIn = mapOut = mapL = mapR = 0; }
+function closeMap() { mapOn = false; mapIn = mapOut = mapL = mapR = mapF = 0; }
 function mapGo() {
   if (sel < 0) return;
   if (selM === 4) { const c = sel * 3; AP[0] = 5; AP[1] = MNC[c]; AP[2] = MNC[c + 1]; AP[3] = MNC[c + 2]; }
@@ -637,8 +671,12 @@ function navPre(dt) {
   // the map opens and closes smoothly, drawing back from the view and closing in on it again
   mapK += ((mapOn ? 1 : 0) - mapK) * (1 - Math.exp(-dt * 3.5)); if (!mapOn && mapK < 0.003) mapK = 0;
   if (mapOn || mapK > 0) {
-    if (mapOn && mD > 2e5) buildGreat(6000);
-    myaw += mdx * 0.004 + (mapR - mapL) * dt * 1.2; mpit = clamp(mpit + mdy * 0.004, -1.45, 1.45); mdx = mdy = 0;
+    if (mapOn) buildGreat(mD > 2e5 ? 6000 : 1500);
+    // The view can be brought right over the top and under the bottom, so anything can be lined up with the middle;
+    // the last stretch before each pole turns stiffer, as a stop that gives. Shift turns finely.
+    const fine = mapF ? 0.22 : 1, lim = 1.5608, stiff = abs(mpit) > 1.3 && mdy * mpit > 0 ? 0.3 + 0.7 * (lim - abs(mpit)) / (lim - 1.3) : 1;
+    myaw += (mdx * 0.004 + (mapR - mapL) * dt * 1.2) * fine; mpit = clamp(mpit + mdy * 0.004 * fine * stiff, -lim, lim); mdx = mdy = 0;
+    const kv = 1 - Math.exp(-dt * 5); for (let j = 0; j < 3; j++) MPV[j] += (MPV[j + 3] - MPV[j]) * kv;
     mapZ = clamp(mapZ * Math.exp((mapOut - mapIn) * dt * 2.8), 0.02, 6e7);
     lD += ((mapOn ? Math.log(mapZ) : Math.log(0.04)) - lD) * (1 - Math.exp(-dt * 2.6)); mD = Math.exp(lD);
   }

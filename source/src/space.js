@@ -454,7 +454,13 @@ function universe(t) {
     let ns2 = 1e30;
     for (let s = 0; s < 27; s++) if (STARS[s * 6 + 3]) ns2 = min(ns2, hypot(CAMU[0] - STARS[s * 6], CAMU[1] - STARS[s * 6 + 1], CAMU[2] - STARS[s * 6 + 2]) - STARS[s * 6 + 3]);
     if (ns2 < 1e30) cap = max(cap, 0.4 * ns2);
-    else for (let i = 0; i < nGL; i++) { const q = i * 16; cap = max(cap, (hypot(CAMU[0] / SYS - GL[q], CAMU[1] / SYS - GL[q + 1], CAMU[2] / SYS - GL[q + 2]) - 1.3 * GL[q + 3]) * SYS * 0.5); }
+    else {
+      // (no star near: by the nearest galaxy, so the flight slows as one comes to it and it can be entered; never
+      // slower than between two stars)
+      let gd = nGL ? 1e30 : GW * SYS;
+      for (let i = 0; i < nGL; i++) { const q = i * 16; gd = min(gd, (hypot(CAMU[0] / SYS - GL[q], CAMU[1] / SYS - GL[q + 1], CAMU[2] / SYS - GL[q + 2]) - 1.3 * GL[q + 3]) * SYS * 0.5); }
+      cap = max(cap, 0.4 * SYS, gd);
+    }
     if (ns2 >= 1e30 && nb > 6e6) nb = 1e30;
   }
   return nb < 1 ? 1 : nb > cap ? cap : nb;
