@@ -1226,7 +1226,7 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
         }
       }
     }
-    if (ty == 6) {
+    if (ty == 6 && dot(P.xyz, P.xyz) < P.w * P.w * 1e10) {
       // a comet: a head of gas round it, and two tails blown from the star: a straight blue one of gas and a curved
       // pale gold one of dust, lagging behind the way it moves
       let S = g.bd[i * 4 + 2]; let L = g.bd[i * 4 + 3].xyz; let act = S.w; let b = dot(P.xyz, rd);
@@ -1240,7 +1240,8 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
         c += vec3f(1., .82, .55) * act * 1.1 * ctail(rd, P.xyz, dd, -S.xyz * .45, 5.5e5 * act, 4500., .2, bt, Q.y + 9.);
       }
     }
-    if (ty == 1 && Q.w > 2.5) {
+    // (only near enough for 32-bit floats to tell the two stars apart; this far off it is all one point anyway)
+    if (ty == 1 && Q.w > 2.5 && dot(P.xyz, P.xyz) < P.w * P.w * 1e9) {
       // a white dwarf feeding on its twin (always the list's first body): a stream of gas falls off the twin, curves
       // round, and spirals into a hot disc round the dwarf, white at its heart and orange at its rim
       let D = g.bd[0].xyz; let Rd = g.bd[0].w; let ab = normalize(P.xyz - D); let N = normalize(vec3f(0., 1., .2));
@@ -1261,7 +1262,8 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
         }
       }
     }
-    if (ty == 8) {
+    // (ruins too far off to cover a pixel are skipped: squared distances that far would overflow)
+    if (ty == 8 && dot(P.xyz, P.xyz) < P.w * P.w * 1e8) {
       // ruins: what someone built and left (see the functions above); the beacons pulse one after another along a row
       let S = g.bd[i * 4 + 2]; let v = i32(Q.z);
       if (v == 2) {
