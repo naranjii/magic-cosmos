@@ -64,8 +64,8 @@ const tNoise = tex(64, 64, 'r8unorm', TU.TEXTURE_BINDING | TU.COPY_DST, { d: 64 
 }
 const NEB = LV > 1 ? 384 : 1024, tNeb = device.createTexture({ size: [NEB, NEB, 6], format: HDR, usage: TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING });
 
-const UB = new Float32Array(1096), UBS = new Float32Array(1096);
-const ubo = device.createBuffer({ size: 4384, usage: BU.UNIFORM | BU.COPY_DST }), uboS = device.createBuffer({ size: 4384, usage: BU.UNIFORM | BU.COPY_DST });
+const UB = new Float32Array(1100), UBS = new Float32Array(1100);
+const ubo = device.createBuffer({ size: 4400, usage: BU.UNIFORM | BU.COPY_DST }), uboS = device.createBuffer({ size: 4400, usage: BU.UNIFORM | BU.COPY_DST });
 const WT = new Float32Array(4), uboW = device.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
 
 const VF = SS.VERTEX | SS.FRAGMENT;

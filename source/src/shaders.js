@@ -222,7 +222,7 @@ const S_G = /*wgsl*/`
 // height, map z; kind + a seed in the fraction: 0 geyser, 1 volcano; below 0: none)
 struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f,
   sr0: vec4f, sr1: vec4f, sr2: vec4f, sa: vec4f, pl: vec4f, pl2: vec4f, wt: vec4f, pl3: vec4f, bn: vec4f, bd: array<vec4f, 96>,
-  gy: array<vec4f, 8>, fl: array<vec4f, 64>, an: array<vec4f, 25>, gn: vec4f, gx: array<vec4f, 48>, nb: array<vec4f, 8> };
+  gy: array<vec4f, 8>, fl: array<vec4f, 64>, an: array<vec4f, 25>, gn: vec4f, gx: array<vec4f, 48>, nb: array<vec4f, 8>, wc: vec4f };
 // gn: how many galaxies are in gx, how thick the camera's galaxy is where it is (1 at home), how bright galaxies are.
 // gx: three vec4 per galaxy: centre from the camera (star cells) and radius; normal of its disc and kind + 4 tint;
 // arms, twist, phase of the arms, brightness (see galaxyOf in space.js)
@@ -997,6 +997,32 @@ fn bhole(rd: vec3f, P: vec3f, rs: f32, nn: vec3f, E: ptr<function, vec3f>) -> ve
   }
   return vec4f(normalize(v), T);
 }
+// ---- the cosmic web in the sky: the same field as webF in space.js (the same hash, bit for bit), marched along the
+// ray from the camera out to some 150 web cells (90 million light-years). Seen from between the galaxies, the threads
+// the galaxies string along glow faintly, the knots where they meet brighter and warmer.
+fn wh(x: i32, y: i32, z: i32, k: i32) -> f32 {
+  var h = x * 374761393 + y * 668265263 + z * 1440662683 + k * i32(2246822519u);
+  h = (h ^ i32(u32(h) >> 13u)) * 1274126177; h = h ^ i32(u32(h) >> 16u);
+  return f32(u32(h)) * 2.3283064e-10;
+}
+fn wv(p: vec3f, k: i32) -> f32 {
+  let i = vec3i(floor(p)); let f = fract(p); let u = f * f * (3. - 2. * f);
+  return mix(mix(mix(wh(i.x, i.y, i.z, k), wh(i.x + 1, i.y, i.z, k), u.x), mix(wh(i.x, i.y + 1, i.z, k), wh(i.x + 1, i.y + 1, i.z, k), u.x), u.y),
+             mix(mix(wh(i.x, i.y, i.z + 1, k), wh(i.x + 1, i.y, i.z + 1, k), u.x), mix(wh(i.x, i.y + 1, i.z + 1, k), wh(i.x + 1, i.y + 1, i.z + 1, k), u.x), u.y), u.z);
+}
+fn webSky(rd: vec3f) -> vec3f {
+  var L = vec3f(0.); var t = 1.5; var B = 0.; let jit = fract(sin(dot(rd, vec3f(41.3, 289.1, 113.7))) * 43758.5453);
+  for (var k = 0; k < 40; k++) {
+    let dt = t * .13; let p = g.wc.xyz + rd * (t + jit * .35 * dt);
+    if (k % 5 == 0) { let q = p / 65.; let r1 = 1. - abs(2. * wv(q, 13) - 1.); let r2 = 1. - abs(2. * wv(q + vec3f(5.1, -2.7, 0.), 14) - 1.); B = pow(r1 * r2, 5.); }
+    let q = p / 4.5; let r1 = 1. - abs(2. * wv(q, 11) - 1.); let r2 = 1. - abs(2. * wv(q + vec3f(7.3, 0., 0.), 12) - 1.);
+    let f = min(1., pow(r1 * r2, 2.2) * (.15 + 1.4 * sqrt(B)));
+    let d = f * f;
+    L += mix(vec3f(.5, .6, 1.), vec3f(1., .78, .55), ss(.45, .85, f)) * d * dt / (1. + t * .02);
+    t += dt;
+  }
+  return L * .02;
+}
 fn ringA(r: f32) -> f32 { return ss(1.32, 1.38, r) * ss(2.4, 2.3, r) * (.3 + .7 * (.5 + .5 * sin(r * 43.)) * (.55 + .45 * sin(r * 13. + 1.))) * (1. - .85 * ss(.035, .0, abs(r - 1.86))); }
 // sv: how much shows of the bright stars, of the dense faint field and of the nebula
 fn space(rd0: vec3f, full: bool, sv: vec3f) -> vec3f {
@@ -1016,6 +1042,7 @@ fn space(rd0: vec3f, full: bool, sv: vec3f) -> vec3f {
     c += (stars(rd, 34., px) + stars(rd.zxy, 85., px) * .8) * sv.x * inG;
     if (sv.y > .001) { c += stars(rd.yzx, 170., px) * sv.y * .22 * inG; }
     c += galaxies(rd, px) * sv.x;
+    if (inG < .95) { c += webSky(rd) * (1. - inG) * g.wc.w * sv.x; }
     let nN = i32(g.gn.w); let jit = fract(sin(dot(rd, vec3f(12.9898, 78.233, 37.719))) * 43758.5453);
     for (var i = 0; i < nN; i++) { let nb = nebula(rd, i, jit); c = c * mix(1., nb.w, sv.x) + nb.rgb * sv.x; }
   }

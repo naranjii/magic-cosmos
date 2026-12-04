@@ -35,7 +35,7 @@ const hash3 = (x, y, z, k) => {
 // is the same formula, so the band of light overhead is the galaxy the stars come from.
 // Home: web cell (0, 0, 0), a four-armed spiral 3200 star cells across in radius, with home on an arm two thirds out.
 const GW = 1.2e5, HGC = [-1650, 0, 1180];
-let GLK = 2.5e-4, NBK = 3; // how bright the galaxies are in the sky
+let GLK = 2.5e-4, NBK = 3, WEBK = 1; // how bright the galaxies are in the sky
 const vn3 = (x, y, z, k) => {
   const ix = floor(x), iy = floor(y), iz = floor(z), fx = x - ix, fy = y - iy, fz = z - iz, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz);
   const h = (a, b, c) => hash3(ix + a, iy + b, iz + c, k);
@@ -445,6 +445,8 @@ function spaceUniforms(m) {
     m[k + 4] = 1; m[k + 5] = 0; m[k + 6] = STARS[q + 4]; m[k + 7] = 0;
   }
   galList(); nebList(); m[868] = nGL; m[869] = glIn; m[870] = GLK; m[871] = nNB;
+  // the camera in web cells, for the web drawn in the sky
+  m[1096] = CAMU[0] / SYS / GW; m[1097] = CAMU[1] / SYS / GW; m[1098] = CAMU[2] / SYS / GW; m[1099] = WEBK;
   for (let i = 0; i < nNB; i++) {
     const q = i * 8, k = 1064 + i * 8;
     m[k] = NBL[q] - CAMU[0] / SYS; m[k + 1] = NBL[q + 1] - CAMU[1] / SYS; m[k + 2] = NBL[q + 2] - CAMU[2] / SYS; m[k + 3] = NBL[q + 3];
