@@ -5,6 +5,7 @@
 //   T             travel to what the middle of the view rests on: a place on the ground, a planet, a moon, a star
 //   O             the orbits of the system drawn over the view, where they really are
 //   N             the far map: from the system out to the cosmic web; pick a star there and travel to it
+//   L             the logbook: every place travelled to, to go back to
 // Runs after main.js (its top level runs once main.js has set everything up and before the first frame).
 var mB = 0, mZ = 0;
 const AP = new Float64Array(4), APS = new Float64Array(6), APS2 = new Float64Array(16), PJ = new Float64Array(3), PH = new Float64Array(4);
@@ -37,6 +38,9 @@ function navKey(e, v) {
   }
   if (v && AP[0] && /^Key[WASDQE]$/.test(c)) AP[0] = 0; // steering takes over again
   if (!v || e.repeat) return false;
+  if (c === 'KeyL') { lbOn = !lbOn; lbSel = 0; logShow(); return true; }
+  if (lbOn && (c === 'ArrowUp' || c === 'ArrowDown')) { lbSel = clamp(lbSel + (c === 'ArrowUp' ? -1 : 1), 0, max(LOG.length - 1, 0)); logShow(); return true; }
+  if (lbOn && (c === 'Enter' || c === 'KeyT')) { if (LOG.length) logGo(LOG[lbSel]); lbOn = false; logShow(); return true; }
   if (c === 'KeyT') { travel(); return true; }
   if (c === 'KeyO') { ovOn = !ovOn; return true; }
   if (c === 'KeyN') { openMap(); return true; }
@@ -50,7 +54,7 @@ function navKey(e, v) {
 function travel() {
   if (AP[0]) { AP[0] = 0; return; }
   here();
-  if (PH[0] && PH[3] > 40) { AP[0] = 3; AP[1] = PH[1]; AP[2] = PH[2]; apName = phName; apB = bound; }
+  if (PH[0] && PH[3] > 40 && bound >= 0) { AP[0] = 3; AP[1] = PH[1]; AP[2] = PH[2]; apName = phName; apB = bound; }
   else if (TGT[0]) { AP.set(TGT); apName = tgtName; apSys = sysKey(); }
   else return;
   apS = 0;
@@ -94,7 +98,7 @@ function pilot(dt) {
   }
   apD = d;
   const l = hypot(lx, ly, lz) || 1; lx /= l; ly /= l; lz /= l;
-  if (d < arr) { AP[0] = 0; const s = k === 3 || k === 1 ? apS * 0.05 : 0; F[VX] = lx * s; F[VY] = ly * s; F[VZ] = lz * s; return false; }
+  if (d < arr) { const nx = logArrive(k); AP[0] = 0; const s = k === 3 || k === 1 ? apS * 0.05 : 0; F[VX] = lx * s; F[VY] = ly * s; F[VZ] = lz * s; if (nx) logGo(nx); return false; }
   // (out in free space, on the way to a star or a galaxy, nothing holds it back but the distance left)
   const vt = bound < 0 && k > 1 ? d * 1.8 : min(d * 1.8, max(F[NEARB], 30) * 9);
   apS = vt > apS ? apS + (vt - apS) * (1 - Math.exp(-dt * 1.5)) : vt;
@@ -103,6 +107,38 @@ function pilot(dt) {
   const kk = 1 - Math.exp(-dt * 2.5); let dy = atan2(lx, -lz) - F[YAW]; dy -= TAU * round(dy / TAU);
   F[YAW] += dy * kk; F[PIT] += (clamp(Math.asin(clamp(ly, -1, 1)), -1.5, 1.5) - F[PIT]) * kk;
   return true;
+}
+
+// ---------------------------------------------------------------- the logbook (L)
+// Every place travelled to is written down, newest first, and kept in the browser: its name, how far from home it is,
+// and what travel needs to go back (a place on a planet or a body of a system is gone back to by way of its star).
+// Up and down pick one, Enter or T travels there, L closes.
+const LOG = (() => { try { return JSON.parse(localStorage.cosmosLog || '[]'); } catch { return []; } })();
+let lbOn = false, lbSel = 0, lbNext = null;
+// on arriving with travel of kind k: writes it down; the second leg of a way back, if this was the first
+function logArrive(k) {
+  if (lbNext && k === 2) { const e = lbNext; lbNext = null; return e; }
+  lbNext = null; here();
+  const n = k === 3 && !apName.includes(' on ') ? apName.replace(/^t/, 'T') + ' on ' + bodyName(bound) : apName;
+  const i = LOG.findIndex((e) => e.n === n); if (i >= 0) LOG.splice(i, 1);
+  LOG.unshift({ n, k: Array.from(AP), s: sysKey(), b: k === 3 ? bound : AP[1], d: hypot(CAMU[0], CAMU[1], CAMU[2]) });
+  if (LOG.length > 60) LOG.length = 60;
+  try { localStorage.cosmosLog = JSON.stringify(LOG); } catch { }
+  if (lbOn) logShow();
+  return null;
+}
+function logGo(e) {
+  AP.set(e.k); apName = e.n; apSys = e.s; apB = e.b; apS = 0;
+  if ((e.k[0] === 1 || e.k[0] === 3) && sysKey() !== e.s) { const c = e.s.split(',').map(Number); AP[0] = 2; AP[1] = c[0]; AP[2] = c[1]; AP[3] = c[2]; lbNext = e; }
+  else if (e.k[0] === 3 && bound !== e.b) { AP[0] = 1; AP[1] = e.b; lbNext = null; }
+}
+function logShow() {
+  const el = $('lb');
+  if (!lbOn) { el.textContent = ''; return; }
+  el.innerHTML = '<b>Logbook</b><small>↑ ↓ pick · Enter travels · L closes</small>' + (LOG.length
+    ? '<ol>' + LOG.map((e, i) => `<li${i === lbSel ? ' class=on' : ''}>${e.n}<small>${e.s === '0,0,0' ? 'in the home system' : howFar(e.d) + ' from home'}</small></li>`).join('') + '</ol>'
+    : '<p>Nothing yet. Travel somewhere with T and it is written here.</p>');
+  el.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
 }
 
 // ---------------------------------------------------------------- what the middle of the view rests on

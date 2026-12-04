@@ -154,7 +154,7 @@ Not yet planned in detail; each could join a goal above.
 Each is drawn from the same seeds as everything else, so nothing is stored, and each is a place to find and travel to.
 
 - **Comets** *(built)*: one to three per system on long tilted orbits (Kepler's equation, so they race round the star and crawl far out), with a head of gas and two tails turned from the star, a straight blue gas tail and a curved gold dust tail, that grow as they near it; drawn on the orbits overlay; a note when you fly into a tail.
-- **A logbook** (`L`): the places you have arrived at, with their distance from home, to travel back to.
+- **A logbook** (`L`) *(built)*: every place travelled to, newest first and kept in the browser, with how far from home it is; pick one and travel goes back there, by way of its star when it lies in another system.
 - **Rogue planets**: dark worlds adrift between the stars, lit only by starlight and their own warmth.
 - **Ruins**: rare structures left by someone else: broken rings, a half-built shell round a star, beacons pulsing in turn.
 - **Pulsars and binary stars**: a pulsar's two beams sweeping past; two suns in orbit, one feeding the other a stream of gas.

@@ -48,6 +48,7 @@ The sound follows you up: the deep rumble and the bubbles stay in the water, the
 | Travel | `T` travels to what the middle of the view rests on: a place on the ground, a planet, a moon or a star. It eases up to speed, streaks, and slows down as it arrives. `T` again or any move key stops it |
 | Orbits | `O` draws the orbits of the system over the view, where they really are, with each body named and how far it is |
 | Far map | `N` draws back from the view through five levels: the system, the stars around, the galaxy, the galaxies around and the cosmic web, a ball some 240 million light-years across (mouse turns, wheel or `W` `S` zoom, a scale bar in light-years). Click or `Enter` travels to what is picked: a star, a nebula, a place in the galaxy, another galaxy, or a thread of the web. `N` closes it the same way it opened |
+| Logbook | `L` lists every place you have travelled to, newest first, with how far from home it is; it is kept in the browser. `↑` `↓` pick one and `Enter` or `T` travels back there, by way of its star if it lies in another system |
 | Jump to a viewpoint | `1` to `6` in the ocean, `7` `8` `9` `0` above it (first island, among the islands, the belt, the water world) |
 | Menu | `Esc` releases the mouse and opens the menu; **Resume** takes you back |
 | Sound on / off | `M` (sound starts when you dive in) |

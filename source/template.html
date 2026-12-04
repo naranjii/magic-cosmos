@@ -115,6 +115,13 @@ svg { width: 1.5em; height: 1.5em; fill: currentColor; }
 /* the survey of a planet (I): a header, tabs, one tab's content, the keys */
 #v { position: absolute; right: 1.2em; top: 3.4em; width: 26em; max-height: calc(100% - 7em); overflow: auto; padding: .9em 1.1em; border-radius: .7em; background: #0a0618d9; box-shadow: inset 0 0 0 1px #d6b8ff33, 0 .5em 2em #0008; font-size: .8em; line-height: 1.45; }
 #v:empty, body:not(.g) #v { display: none; }
+#lb { position: absolute; left: 1.2em; top: 3.4em; width: 22em; max-height: calc(100% - 7em); overflow: auto; padding: .9em 1.1em; border-radius: .7em; background: #0a0618d9; box-shadow: inset 0 0 0 1px #d6b8ff33, 0 .5em 2em #0008; font-size: .8em; line-height: 1.45; }
+#lb:empty, body:not(.g) #lb { display: none; }
+#lb > b { display: block; font-size: 1.3em; letter-spacing: .08em; }
+#lb > small, #lb li small { display: block; opacity: .7; }
+#lb ol { margin: .7em 0 0; padding: 0; list-style: none; }
+#lb li { padding: .3em .5em; border-radius: .4em; }
+#lb li.on { background: #d6b8ff; color: #1a0d33; }
 #v .hd { display: flex; gap: .8em; align-items: center; }
 #v .hd b { display: block; font-size: 1.3em; letter-spacing: .08em; }
 #v small { opacity: .7; }
@@ -181,6 +188,7 @@ body:not(.g) #t { display: none; }
           <i><b>I</b></i>Survey
           <i><b>O</b></i>Orbits
           <i><b>N</b></i>Far map
+          <i><b>L</b></i>Logbook
         </p>
       </div>
       <p id=h>Hold to move forward · slide to steer · second finger to go faster</p>
@@ -194,6 +202,7 @@ body:not(.g) #t { display: none; }
 <pre id=i></pre>
 <p id=t></p>
 <div id=v></div>
+<div id=lb></div>
 <i id=x></i>
 <p id=y></p>
 <script>
