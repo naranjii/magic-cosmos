@@ -158,7 +158,7 @@ Each is drawn from the same seeds as everything else, so nothing is stored, and 
 - **Rogue planets** *(built)*: about one star in three has one adrift far out (placed where that star stays the nearest, so coming near it makes its system the camera's), dark but for a faint rim and its warmth glowing through cracked ice; named, travelled to, and a note when near.
 - **Ruins** *(built)*: a ringworld broken into arcs (ray against a cylinder: green inner face under cloud, dark plated outer face with a few lights) or an unfinished shell of panels and struts round about one plain sun in twelve; rows of beacons pulsing along a thread of light far out from one star in twenty; named, travelled to, a note on arrival.
 - **Pulsars and binary stars** *(built)*: the star in a supernova's remnant is a pulsar, its beams widening cones spun fast that flash when they cross the camera; 45% of twin suns are a white dwarf pulling a stream of gas off its partner into a turning disc.
-- **Supernova remnants** as places: expanding shells of tangled filaments with a pulsar at the heart.
+- **Supernova remnants** as places *(built)*: a new kind of nebula, one in eleven: a hollow ragged shell of filaments (two scales of noise ridges), teal inside and pink at the rim, the pulsar flickering at its heart; seen from afar, travelled to, flown into.
 - **Polish**: tuning all of it to the frame budget.
 
 ## Goal IX — The galaxy *(mostly built)*

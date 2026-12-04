@@ -907,6 +907,12 @@ fn nebD(q: vec3f, kind: f32, sd: f32) -> vec2f {
   }
   let n3 = textureSampleLevel(tNz, sR, q * 3.3 + vec3f(-sd * .041, sd * .067, sd * .019), 0.).r;
   let fl = 1. - abs(2. * n3 - 1.);
+  // a supernova's remnant: a hollow shell of tangled filaments, ragged at its edge, a faint glow inside
+  if (kind > 5.5) {
+    let n4 = textureSampleLevel(tNz, sR, q * 8. + vec3f(sd * .031, sd * .047, -sd * .023), 0.).r; let f2 = 1. - abs(2. * n4 - 1.);
+    let rr = r + .14 * (n1 - .5); let fil = pow(fl, 5.) * (.3 + 2. * pow(f2, 6.));
+    return vec2f(exp(-pow((rr - .8) / .06, 2.)) * (.01 + .5 * fil) * (.3 + n2) + exp(-pow((r - .35) / .3, 2.)) * .01 * n2, 0.);
+  }
   if (kind > 2.5) { return vec2f(sat((n1 * .85 + n2 * .5 - .47 - .35 * r * r) * 4.), 0.); }
   let d = sat((n1 * .85 + n2 * .5 - .6 - .45 * r * r) * 3.6) * (.18 + 1.5 * fl * fl * fl);
   return vec2f(d, d * ss(.52, .68, n2) * 5.);
@@ -944,10 +950,10 @@ fn nebula(rd: vec3f, i: i32, jit: f32) -> vec4f {
   let t0 = max(-b - sqrt(dsc), 0.); let t1 = -b + sqrt(dsc);
   if (t1 <= 0.) { return vec4f(0., 0., 0., 1.); }
   let kind = B.x; let sd = B.y; let hue = B.z;
-  if (kind > 3.5) { return vec4f(cluster(o, rd, kind, sd, A.w) * B.w, 1.); }
+  if (kind > 3.5 && kind < 5.5) { return vec4f(cluster(o, rd, kind, sd, A.w) * B.w, 1.); }
   let dt = (t1 - t0) / 22.; var T = 1.; var L = vec3f(0.);
   let rim = mix(vec3f(1., .18, .32), vec3f(.85, .22, .85), hue);
-  let ab = select(select(select(.9, 1.3, kind > .5), .15, kind > 1.5), 6., kind > 2.5);
+  let ab = select(select(select(select(.9, 1.3, kind > .5), .15, kind > 1.5), 6., kind > 2.5), .1, kind > 5.5);
   for (var k = 0; k < 22; k++) {
     let q = o + rd * (t0 + (f32(k) + jit) * dt); let r = length(q);
     let dd = nebD(q, kind, sd); let d = dd.x; if (d < .002) { continue; }
@@ -955,9 +961,11 @@ fn nebula(rd: vec3f, i: i32, jit: f32) -> vec4f {
     if (kind > .5) { c = vec3f(.32, .52, 1.) * (.25 + 1.6 * exp(-r * r * 4.)); }
     if (kind > 1.5) { c = mix(vec3f(.35, 1., .9), vec3f(1., .42, .18), ss(.5, .75, r)) * .45; }
     if (kind > 2.5) { c = vec3f(.55, .34, .22) * .22 * ss(.3, 1., r); }
+    if (kind > 5.5) { c = mix(vec3f(.2, .8, 1.), vec3f(1., .25, .45), ss(.62, .92, r + .1 * sin(q.x * 9. + q.y * 7.))) * 1.3; }
     L += c * d * T * dt; T *= exp(-(d * ab + dd.y) * dt);
   }
-  // the star that lights it: a reflection nebula's, a dying star's white dwarf
+  // the star that lights it: a reflection nebula's, a dying star's white dwarf; in a remnant, the pulsar it left
+  if (kind > 5.5) { let m = length(o - rd * dot(o, rd)); if (dot(o, rd) < 0.) { L += vec3f(.75, .88, 1.) * exp(-m * m / 6e-5) * (1. + 6. * pow(.5 + .5 * cos(g.cam.w * 14.), 40.)) * 2.; } }
   if (kind > .5 && kind < 2.5) { let m = length(o - rd * dot(o, rd)); if (dot(o, rd) < 0.) { L += vec3f(.8, .9, 1.) * exp(-m * m / 2e-4) * 4. * select(1., .5, kind > 1.5); } }
   return vec4f(L * B.w, T);
 }

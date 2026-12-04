@@ -339,7 +339,7 @@ function buildGreat(budget) {
   }
 }
 // the nebulae within twelve nebula cells (some 3,000 light-years each way)
-const MNR = 12, MNB = new Float32Array(600 * 6), MNC = new Int32Array(600 * 3), NCOL = ['#ff6f9a', '#86a9ff', '#6ff0d8', '#8a6a50', '#cfe0ff', '#ffd38a'];
+const MNR = 12, MNB = new Float32Array(600 * 6), MNC = new Int32Array(600 * 3), NCOL = ['#ff6f9a', '#86a9ff', '#6ff0d8', '#8a6a50', '#cfe0ff', '#ffd38a', '#7fe6ff'];
 let nMN = 0;
 function buildNeb() {
   nMN = 0; const cx = CAMU[0] / SYS, cy = CAMU[1] / SYS, cz = CAMU[2] / SYS, i0 = floor(cx / NBC), j0 = floor(cy / NBC), k0 = floor(cz / NBC);
