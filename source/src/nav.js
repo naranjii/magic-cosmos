@@ -12,7 +12,7 @@ const AP = new Float64Array(4), APS = new Float64Array(6), APS2 = new Float64Arr
 let apS = 0, apB = -1, apSys = '', apName = '', apD = 0, apBlur = 0, ovOn = false, ovA = 0, ovW = 1, ovH = 1, drew = false;
 const sst = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const sysKey = () => sysX + ',' + sysY + ',' + sysZ;
-const bodyName = (k) => { const o = k * 16, ty = BODY[o + 4], home = !sysX && !sysY && !sysZ; return ty === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9)) : ty === 3 ? 'moon' : ty === 6 ? cometName(k) : ty === 7 ? nameOf(sysX, sysY, sysZ, 20 + k) + ', rogue world' : home && k === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + k); };
+const bodyName = (k) => { const o = k * 16, ty = BODY[o + 4], home = !sysX && !sysY && !sysZ; return ty === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9)) : ty === 3 ? 'moon' : ty === 6 ? cometName(k) : ty === 7 ? nameOf(sysX, sysY, sysZ, 20 + k) + ', rogue world' : ty === 8 ? ruinName(k) : home && k === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + k); };
 
 // ---------------------------------------------------------------- input
 canvas.addEventListener('mousedown', (e) => {
@@ -226,6 +226,8 @@ function sayAhead() {
   const wx = CAMU[0] / SYS / GW, wy = CAMU[1] / SYS / GW, wz = CAMU[2] / SYS / GW, ck = glIn < 0.5 && webF(round(wx), round(wy), round(wz)) > 0.6 ? nameOf(round(wx), round(wy), round(wz), 61) : '';
   const rg = rogueNear();
   if (rg !== sayAhead.rg) { sayAhead.rg = rg; if (rg) toast(`✦ ${rg}, a rogue world: no sun has lit it for billions of years`); }
+  const rn = ruinNear();
+  if (rn !== sayAhead.rn) { sayAhead.rn = rn; if (rn) toast(`✦ Ruins: ${rn.replace(/^T/, 't')}, built by someone long gone`); }
   const cm = cometIn();
   if (cm !== sayAhead.cm) { sayAhead.cm = cm; if (cm) toast(`✦ In the tail of ${cm}, gas blown from its ice by the star's wind`); }
   if (ck !== sayAhead.cl) { sayAhead.cl = ck; if (ck) toast(`✦ Among the galaxies of the ${ck} cluster, in its hot gas`); }

@@ -1054,7 +1054,8 @@ fn space(rd0: vec3f, full: bool, sv: vec3f) -> vec3f {
 // ---- the bodies: every sun, planet, moon and remnant near enough to matter, from the list in the uniforms
 // (g.bd, four vec4 each: place from the camera and radius; kind, seed, palette or colour, ring or beams; height of the
 // relief, sea level; where its light comes from). Kinds: 1 sun, 2 planet, 3 moon, 4 supernova shell, 5 only the ring
-// (of the planet the camera is on), 6 comet (its third vec4: which way it moves, how awake it is), 7 rogue world. Planets are coloured by the same formula their ground is made from.
+// (of the planet the camera is on), 6 comet (its third vec4: which way it moves, how awake it is), 7 rogue world,
+// 8 ruins (palette: which kind; third vec4: its axis). Planets are coloured by the same formula their ground is made from.
 const BAX = vec3f(.3162, .9487, 0.);
 const STC = array<vec3f, 4>(vec3f(1., .70, .36), vec3f(.42, .66, 1.), vec3f(1., .30, .10), vec3f(.85, .92, 1.));
 fn sunS(n: vec3f, rd: vec3f, k: i32) -> vec3f {
@@ -1093,13 +1094,72 @@ fn ctail(rd: vec3f, P: vec3f, a: vec3f, q: vec3f, len: f32, w0: f32, wk: f32, bt
   let sc = clamp(-dot(a, P), 0., len); let wc = w0 + wk * sc; let ins = mix(.22, 1., ss(.4, 1.6, length(P + a * sc) / wc));
   return exp(-d * d / (w * w)) * pow(1. - u, 1.5) * ss(0., .03, u) * str * min(w0 * 6. / w, 1.) / sn * ins;
 }
+// a ringworld broken into arcs, round centre P (from the camera), radius R, axis n: x colour, w how much it covers
+fn ringworld(rd: vec3f, P: vec3f, R: f32, n: vec3f, sd: f32, px: f32, bt: f32) -> vec4f {
+  let H = R * .05; let ro = -P; let rp = ro - n * dot(ro, n); let dp = rd - n * dot(rd, n);
+  let a = dot(dp, dp); let b = dot(rp, dp); let c = dot(rp, rp) - R * R; let D = b * b - a * c;
+  if (D < 0. || a < 1e-8) { return vec4f(0.); }
+  let e1 = normalize(cross(n, select(vec3f(1., 0., 0.), vec3f(0., 0., 1.), abs(n.x) > .9))); let e2 = cross(n, e1);
+  for (var k = 0; k < 2; k++) {
+    let t = (-b + select(-1., 1., k == 1) * sqrt(D)) / a;
+    if (t <= 0. || t > bt) { continue; }
+    let q = ro + rd * t; let hh = dot(q, n) / H; let qp = q - n * dot(q, n); let an = atan2(dot(qp, e2), dot(qp, e1));
+    let ca = vec3f(cos(an) * 3., sin(an) * 3., sd);
+    let fw = px * t / H * 2.;
+    let keep = ss(.40, .43, vN(ca) + .02 * vN(ca * 9.)) * ss(.5 + fw, .5 - fw, abs(hh));
+    if (keep < .01) { continue; }
+    let inw = -qp / R; let f = vec3f(an * 60. / 3.14159, hh * 6., sd);
+    var col: vec3f;
+    if (dot(rd, inw) > 0.) {
+      // its outer face, away from the star: dark plating and the last few lights
+      col = vec3f(.035, .035, .045) * (.6 + .8 * vN(f * vec3f(4., 1., 1.))) + vec3f(1., .7, .4) * pow(vN(f * vec3f(25., 8., 1.)), 14.) * 2.;
+    } else {
+      // its inner face, lit full by the star: land and seas gone wild, under cloud, and the walls at its edges
+      let w = vN(f * vec3f(.6, 1., 1.) + 3.) * .65 + vN(f * vec3f(2.5, 4., 1.)) * .35;
+      col = mix(vec3f(.05, .14, .3), mix(vec3f(.16, .3, .1), vec3f(.45, .38, .25), ss(.62, .8, w)), ss(.48, .52, w));
+      col = mix(col, vec3f(.9), ss(.55, .75, vN(f * vec3f(1.5, 3., 1.) + g.cam.w * .02)) * .7);
+      col = mix(col, vec3f(.3, .3, .34), ss(.36, .44, abs(hh))) * 1.6;
+    }
+    return vec4f(col, keep);
+  }
+  return vec4f(0.);
+}
+// a shell begun round a star and never finished: radius R round P, built most on the side its axis n points to
+fn dshell(rd: vec3f, P: vec3f, R: f32, n: vec3f, sd: f32, px: f32, bt: f32) -> vec4f {
+  let b = dot(P, rd); let m2 = dot(P, P) - b * b;
+  if (m2 > R * R) { return vec4f(0.); }
+  let hc = sqrt(R * R - m2);
+  for (var k = 0; k < 2; k++) {
+    let t = b + select(-hc, hc, k == 1);
+    if (t <= 0. || t > bt) { continue; }
+    let nn = (rd * t - P) / R;
+    let bu = dot(nn, n) * .5 + .5 + (vN(nn * 3. + sd) - .5) * .7;
+    // panels on the faces of a cube blown up to the sphere, eight by eight on each
+    let an = abs(nn); var fc = select(0., 3., nn.x < 0.); var uv = nn.yz / an.x;
+    if (an.y > an.x && an.y > an.z) { fc = select(1., 4., nn.y < 0.); uv = nn.xz / an.y; } else if (an.z > an.x) { fc = select(2., 5., nn.z < 0.); uv = nn.xy / an.z; }
+    let g2 = uv * 4.; let ce = vec3f(floor(g2), fc * 7.); let fr = fract(g2);
+    let ed = min(min(fr.x, 1. - fr.x), min(fr.y, 1. - fr.y)); let fw = px * t / R * 4. * 1.5;
+    let hp = h3(ce + sd);
+    let pan = step(hp.x, ss(.45, .75, bu)) * ss(.03, .03 + fw, ed);
+    let str = ss(.35, .55, bu) * ss(.04 + fw, .04, ed) * .9;
+    let cov = max(pan, str);
+    if (cov < .01) { continue; }
+    var col = vec3f(.3, .31, .35) * select(.08, 1.2, dot(rd, nn) > 0.);
+    if (pan > .5) {
+      if (dot(rd, nn) > 0.) { col = vec3f(.85, .7, .48) * (.25 + .35 * hp.y + .2 * vN(nn * 40.)) * (.6 + .4 * ss(0., .15, ed)); }
+      else { col = vec3f(.03, .032, .04) * (.7 + .6 * vN(nn * 30.)) + vec3f(1., .65, .35) * pow(h3(vec3f(floor(g2 * 6.), fc + sd)).x, 30.) * 3.; }
+    }
+    return vec4f(col, cov);
+  }
+  return vec4f(0.);
+}
 // c0: what is behind; nothing further than tmax is drawn
 fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
   var c = c0; var bt = tmax; var bi = -1; var ba = 0.; let n = i32(g.bn.x); let t = g.cam.w;
   for (var i = 0; i < n; i++) {
     let P = g.bd[i * 4]; let Q = g.bd[i * 4 + 1]; let ty = i32(Q.x);
     let b = dot(P.xyz, rd);
-    if ((ty > 3 && ty < 6) || (b < 0. && dot(P.xyz, P.xyz) > P.w * P.w)) { continue; }
+    if ((ty > 3 && ty != 6 && ty != 7) || (b < 0. && dot(P.xyz, P.xyz) > P.w * P.w)) { continue; }
     let dm = length(cross(P.xyz, rd));
     if (ty == 1 && b > 0.) {
       // a sun's corona; from far away a steady point of light to steer by
@@ -1163,6 +1223,31 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
         c += vec3f(.3, .6, 1.4) * act * .8 * ctail(rd, P.xyz, -L, vec3f(0.), 7e5 * act, 3000., .06, bt, Q.y);
         let dd = normalize(-L - S.xyz * .3);
         c += vec3f(1., .82, .55) * act * 1.1 * ctail(rd, P.xyz, dd, -S.xyz * .45, 5.5e5 * act, 4500., .2, bt, Q.y + 9.);
+      }
+    }
+    if (ty == 8) {
+      // ruins: what someone built and left (see the functions above); the beacons pulse one after another along a row
+      let S = g.bd[i * 4 + 2]; let v = i32(Q.z);
+      if (v == 2) {
+        for (var k = 0; k < 9; k++) {
+          let B = P.xyz + S.xyz * (f32(k) - 4.) * P.w * .2; let b2 = dot(B, rd);
+          if (b2 > 0. && b2 < bt) {
+            let dm = length(cross(B, rd)); let pu = exp(-fract(t * .25 - f32(k) / 9.) * 9.);
+            c += mix(vec3f(1., .5, .18), vec3f(.8, .9, 1.), pu * .6) * (exp(-pow(dm / (b2 * px * 1.6), 2.)) * (.5 + 4. * pu) + exp(-dm / (P.w * .05)) * pu * 1.2 + exp(-dm / (P.w * .006)) * (.4 + 2. * pu));
+          }
+        }
+        // the thread they hang on, a pulse of light running along it
+        let A0 = P.xyz - S.xyz * P.w * .8; let ab = dot(rd, S.xyz); let ln = P.w * 1.6;
+        let s = clamp((ab * dot(rd, A0) - dot(S.xyz, A0)) / max(1. - ab * ab, 1e-4), 0., ln); let C = A0 + S.xyz * s;
+        let tc = dot(C, rd);
+        if (tc > 0. && tc < bt) {
+          let w = max(P.w * .002, tc * px * 1.2); let d = length(cross(C, rd));
+          c += vec3f(1., .55, .2) * exp(-d * d / (w * w)) * (P.w * .002 / w) * (.25 + 2.5 * exp(-fract(t * .25 - s / ln) * 9.));
+        }
+      } else {
+        var r: vec4f;
+        if (v == 0) { r = ringworld(rd, P.xyz, P.w, S.xyz, Q.y, px, bt); } else { r = dshell(rd, P.xyz, P.w, S.xyz, Q.y, px, bt); }
+        c = mix(c, r.xyz, r.w);
       }
     }
     if (ty == 4) {

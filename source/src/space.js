@@ -269,6 +269,19 @@ function fillSystem(ix, iy, iz) {
     if (h(110 + p) < 0.5) addBody(0, 0, 0, R * (0.06 + 0.08 * h(120 + p)), 3, p + 3, 0, 0, 0, 0, k, R * (ring ? 5 : 3.2), h(130 + p) * TAU, 0.03, 0.2);
   }
   addComets(ix, iy, iz);
+  // Ruins, rare: what someone built here and left. Round a plain sun, a ringworld broken into arcs (0) or a shell begun
+  // round the star and never finished (1); anywhere, a row of nine beacons far out, pulsing one after another (2).
+  // Their axis is kept in amp, sea and ice (o+8, o+9, o+15); the kind in the palette (o+6).
+  {
+    const u = h(191) * 2 - 1, a = h(192) * TAU, s = sqrt(1 - u * u), ax = s * cos(a), az = s * sin(a);
+    if (sysT === 0 && h(190) < 0.08 && nBody < 16) {
+      const sh = h(193) < 0.5 ? 1 : 0;
+      addBody(scx, scy, scz, sh ? 5e4 + 3e4 * h(194) : 9e4 + 4e4 * h(194), 8, 500 + (h(195) * 90 | 0), sh, 0, ax, u, -1, 0, 0, 0, 0, az);
+    } else if (h(196) < 0.05 && nBody < 16) {
+      const d = 3e6 + 2e6 * h(197), b = h(198) * TAU;
+      addBody(scx + cos(b) * d, scy + (h(199) - 0.5) * d * 0.5, scz + sin(b) * d, 9e4, 8, 500 + (h(195) * 90 | 0), 2, 0, ax, u, -1, 0, 0, 0, 0, az);
+    }
+  }
   // a rogue world: thrown out of some system long ago, it drifts far out between the stars, dark but for its own warmth
   // (where this star stays clearly the nearest, so that coming near it makes this system the camera's; four tries)
   if (h(180) < 0.35 && nBody < 16) for (let tr = 0; tr < 4; tr++) {
@@ -382,8 +395,8 @@ function universe(t) {
   if (np >= 0 && np !== bound && npm < (bound < 0 ? 3 : 0.8 * mb)) { hold(); attach(np, 1); here(); }
   else if (bound >= 0 && mb > 4) { hold(); attach(-1, 1); here(); }
   if (bound >= 0 && F[CY] > 0) nb = F[CY];
-  for (let i = 0, o = 0; i < nBody; i++, o += 16) if (i !== bound && (BODY[o + 4] < 4 || BODY[o + 4] === 7)) {
-    const d = hypot(CAMU[0] - BODY[o], CAMU[1] - BODY[o + 1], CAMU[2] - BODY[o + 2]) - BODY[o + 3]; if (d < nb) nb = d;
+  for (let i = 0, o = 0; i < nBody; i++, o += 16) if (i !== bound && (BODY[o + 4] < 4 || BODY[o + 4] > 6)) {
+    const d = abs(hypot(CAMU[0] - BODY[o], CAMU[1] - BODY[o + 1], CAMU[2] - BODY[o + 2]) - BODY[o + 3]); if (d < nb) nb = d;
   }
   // Between systems the speed grows with the distance to the nearest star; between galaxies with the distance to the
   // nearest galaxy, so crossing the web takes minutes
@@ -583,6 +596,13 @@ function rogueNear() {
   for (let i = 0, o = 0; i < nBody; i++, o += 16) if (BODY[o + 4] === 7 && hypot(CAMU[0] - BODY[o], CAMU[1] - BODY[o + 1], CAMU[2] - BODY[o + 2]) < 25 * BODY[o + 3]) return nameOf(sysX, sysY, sysZ, 20 + i);
   return '';
 }
+const RUIN = ['The broken ring of ', 'The unfinished shell round ', 'The beacons of '];
+const ruinName = (i) => RUIN[BODY[i * 16 + 6]] + nameOf(sysX, sysY, sysZ, 9);
+// the ruins the camera is near ('' if none)
+function ruinNear() {
+  for (let i = 0, o = 0; i < nBody; i++, o += 16) if (BODY[o + 4] === 8 && hypot(CAMU[0] - BODY[o], CAMU[1] - BODY[o + 1], CAMU[2] - BODY[o + 2]) < 3 * BODY[o + 3]) return ruinName(i);
+  return '';
+}
 const cometName = (i) => 'Comet ' + nameOf(sysX, sysY, sysZ, 20 + i);
 // the comet whose gas tail the camera is in ('' if none)
 function cometIn() {
@@ -610,7 +630,7 @@ function label() {
   for (let i = 0, o = 0; i < nBody; i++, o += 16) {
     const t = BODY[o + 4], home = !sysX && !sysY && !sysZ;
     if (t === 4) continue;
-    see(BODY[o], BODY[o + 1], BODY[o + 2], t === 6 ? BODY[o + 3] * 30 : BODY[o + 3], t === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9) + ', ' + KIND[sysT]) : t === 3 ? 'Moon' : t === 6 ? cometName(i) : t === 7 ? nameOf(sysX, sysY, sysZ, 20 + i) + ', rogue world'
+    see(BODY[o], BODY[o + 1], BODY[o + 2], t === 6 ? BODY[o + 3] * 30 : BODY[o + 3], t === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9) + ', ' + KIND[sysT]) : t === 3 ? 'Moon' : t === 6 ? cometName(i) : t === 7 ? nameOf(sysX, sysY, sysZ, 20 + i) + ', rogue world' : t === 8 ? ruinName(i)
       : home && i === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + i) + ', ' + WORLD[BODY[o + 6]], i === bound && F[CY] < 0.3 * BODY[o + 3], 1, i, 0, 0);
   }
   const ix = round(CAMU[0] / SYS), iy = round(CAMU[1] / SYS), iz = round(CAMU[2] / SYS);
