@@ -1,13 +1,11 @@
 # Magic Cosmos
 
-**Start on the sea bed, swim up through the surface, and keep going until you are in space.**
+**Start on the sea bed, swim up through the surface, and keep going: past floating islands, out into space, to other planets, other stars and other galaxies.**
 
-**Then turn around and look at the small round planet you came from, or fly all the way around it.**
+Every planet can be landed on and every sea dived into. Some have peoples on them, with towns, languages and a history you can read.
+And all of it is made by code: no images, no 3D models, no sound files. The whole universe fits in **one 304 KB HTML file**.
 
-**Then pick a star and go there.** Every bright steady point in the sky is a sun with planets of its own, and you can land on them and dive into their seas.
-
-One continuous world in your browser: a kelp forest under water, floating islands in a pink and blue sky, a band of glowing mist, and above it an asteroid belt turning around a crystal monolith under a ringed giant.
-All of it is made by code: no images, no 3D models, no sound files. The whole world fits in **one 304 KB HTML file**.
+![An asteroid belt turning around a crystal monolith, high above the sea](.github/screenshots/monolith.jpg)
 
 Magic Cosmos is built on [Abyssal Garden](https://github.com/Noniv/abyssal-garden) by Maksymilian Dendura, which supplies the renderer and the whole underwater world. This project adds everything above the surface.
 
@@ -18,6 +16,14 @@ Magic Cosmos is built on [Abyssal Garden](https://github.com/Noniv/abyssal-garde
 3. Swim around, then hold `E` to rise. Keep holding it.
 
 Nothing to install, and it works offline. It needs a browser with **WebGPU**. If you see *"This scene needs WebGPU"*, update your browser or switch to Chrome / Edge.
+
+| | |
+|---|---|
+| ![The reef on the sea bed](.github/screenshots/coral-reef.jpg) | ![Floating islands above the sea](.github/screenshots/floating-islands.jpg) |
+| ![The home planet from orbit](.github/screenshots/home-planet.jpg) | ![A ringed water world and its moon](.github/screenshots/ringed-world.jpg) |
+| ![A town on a shore, with its monument](.github/screenshots/shore-town.jpg) | ![A galaxy seen from outside](.github/screenshots/galaxy.jpg) |
+
+![A planet seen through a nebula](.github/screenshots/nebula.jpg)
 
 ## The way up
 
