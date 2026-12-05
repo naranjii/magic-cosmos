@@ -343,6 +343,9 @@ fn fogIn(ro: vec3f, rd: vec3f, d: f32, z: f32, sun: vec3f) -> vec3f {
 `;
 
 const S_B = S_G + /*wgsl*/`
+// 0, but not to the shader compiler (the time is never below 0): added to the count of a loop it keeps the loop a
+// loop. Written out turn by turn, as the compiler does with a fixed count, the big shaders took it half a minute each.
+fn zi() -> i32 { return i32(min(g.cam.w, 0.)); }
 @group(0) @binding(0) var<uniform> g: G;
 @group(0) @binding(1) var sR: sampler;
 @group(0) @binding(2) var sC: sampler;
@@ -763,13 +766,16 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f };
   o.cp = g.vp * vec4f(o.wp, 1.);
   return o;
 }
+// UP: 0 in the two pipelines made first, for under water only: without what is seen from above the water (most of
+// this shader) they are compiled in a moment, and from below they draw the same. The whole ones take their place.
+override UP: f32 = 1.;
 @fragment fn fs(i: VO) -> @location(0) vec4f {
   let v = i.wp - g.cam.xyz; let d = length(v); let V = v / d;
   let ay = max(g.cam.y, 0.);
   let fl = select(ss(260., 60., d), ss(150. + ay * 4., 25. + ay, d), g.cam.y > 0.);
   let s = (textureSample(tW, sR, i.wp.xz / 13.).ba + textureSample(tW, sR, i.wp.zx / 4.7 + .2).ba * .7 + textureSample(tW, sR, i.wp.xz / 37. + .6).ba * .8) * fl;
   let sw = textureSample(tW, sR, i.wp.zx / 211. + vec2f(.3, g.cam.w * .002)).ba;
-  if (g.cam.y > 0.) { return fin(fogD(seaTop(i.wp, s, sw), i.wp, dayK(g.sa.y))); }
+  if (UP > .5 && g.cam.y > 0.) { return fin(fogD(seaTop(i.wp, s, sw), i.wp, dayK(g.sa.y))); }
   let n = normalize(vec3f(-s.x * .8, -1., -s.y * .8));
   let ci = sat(dot(V, -n));
   let k = 1. - 1.769 * (1. - ci * ci);
@@ -795,7 +801,7 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f };
 }
 @fragment fn fsB(i: VO) -> @location(0) vec4f {
   let rd = normalize(i.wp);
-  if (g.cam.y > 0.) {
+  if (UP > .5 && g.cam.y > 0.) {
     let R = g.pl.x; let r0 = R + g.cam.y; let dm = r0 * length(rd.xz);
     if (rd.y < 0. && dm < R) {
       let t = -r0 * rd.y - sqrt(R * R - dm * dm); let T = exp(-airTau(rd.y, t));
@@ -862,7 +868,7 @@ fn galMarch(lo: vec3f, ld: vec3f, R: f32, ty: f32, tint: i32, C: vec4f, jit: f32
   else if (abs(lo.y) > H) { return vec3f(0.); }
   if (t1 <= t0) { return vec3f(0.); }
   let dt = (t1 - t0) / 32.; var T = 1.; var L = vec3f(0.);
-  for (var k = 0; k < 32; k++) {
+  for (var k = 0; k < 32 + zi(); k++) {
     let q = lo + ld * (t0 + (f32(k) + jit) * dt);
     L += galC(q, R, ty, tint, C) * galD(q, R, ty, C) * T * dt;
     if (ty < 1.5) { T *= exp(-galDust(q, R, C) * dt); }
@@ -927,10 +933,10 @@ fn cluster(o: vec3f, rd: vec3f, kind: f32, sd: f32, R: f32) -> vec3f {
   let px = 2. * g.up.w * g.res.w; let gl = kind > 4.5; let b = dot(o, rd); let oo = dot(o, o);
   let K = select(6., 16., gl); let c0 = select(.3, .12, gl);
   var L = vec3f(0.);
-  for (var s = 0; s < 14; s++) {
+  for (var s = 0; s < 14 + zi(); s++) {
     let rs = (f32(s) + .5) / 14.; let dsc = b * b - (oo - rs * rs); if (dsc <= 0.) { continue; }
     let den = 1. / (1. + rs * rs / (c0 * c0)); let N = max(K * rs * 2., 2.);
-    for (var e = 0; e < 2; e++) {
+    for (var e = 0; e < 2 + zi(); e++) {
       let t = -b + select(-1., 1., e == 1) * sqrt(dsc); if (t <= 0.) { continue; }
       let p = (o + rd * t) / rs * N + f32(s) * 7.31 + sd; let i = floor(p); let h = h3(i); let k = h3(i + 3.7);
       if (h.z > den * select(.5, .9, gl)) { continue; }
@@ -956,7 +962,7 @@ fn nebula(rd: vec3f, i: i32, jit: f32) -> vec4f {
   let dt = (t1 - t0) / 22.; var T = 1.; var L = vec3f(0.);
   let rim = mix(vec3f(1., .18, .32), vec3f(.85, .22, .85), hue);
   let ab = select(select(select(select(.9, 1.3, kind > .5), .15, kind > 1.5), 6., kind > 2.5), .1, kind > 5.5);
-  for (var k = 0; k < 22; k++) {
+  for (var k = 0; k < 22 + zi(); k++) {
     let q = o + rd * (t0 + (f32(k) + jit) * dt); let r = length(q);
     let dd = nebD(q, kind, sd); let d = dd.x; if (d < .002) { continue; }
     var c = mix(vec3f(.3, .95, .85), rim, ss(.04, .38, r)) * (1. + 2. * exp(-r * r * 14.));
@@ -983,7 +989,7 @@ fn bhole(rd: vec3f, P: vec3f, rs: f32, nn: vec3f, E: ptr<function, vec3f>) -> ve
   if (r0 > 1600.) { x += rd * (-b - sqrt(1600. - m2)); }
   var v = rd; let hc = cross(x, v); let h2 = dot(hc, hc); var T = 1.; var pd = dot(x, nn); let t = g.cam.w;
   let e1 = normalize(cross(nn, select(vec3f(0., 0., 1.), vec3f(1., 0., 0.), abs(nn.z) > .9))); let e2 = cross(nn, e1);
-  for (var k = 0; k < 110; k++) {
+  for (var k = 0; k < 110 + zi(); k++) {
     let r = length(x);
     if (r < 1.) { return vec4f(rd, 0.); }
     let dt = clamp(r * .07, .015, 3.);
@@ -1023,7 +1029,7 @@ fn wv(p: vec3f, k: i32) -> f32 {
 // (its knots, where the field is highest, are the clusters of galaxies, filled with hot gas)
 fn webSky(rd: vec3f) -> vec3f {
   var L = vec3f(0.); var t = .3; var B = 0.; let jit = fract(sin(dot(rd, vec3f(41.3, 289.1, 113.7))) * 43758.5453);
-  for (var k = 0; k < 48; k++) {
+  for (var k = 0; k < 48 + zi(); k++) {
     let dt = t * .13; let p = g.wc.xyz + rd * (t + jit * .12 * dt);
     if (k % 5 == 0) { let q = p / 65.; let r1 = 1. - abs(2. * wv(q, 13) - 1.); let r2 = 1. - abs(2. * wv(q + vec3f(5.1, -2.7, 0.), 14) - 1.); B = pow(r1 * r2, 5.); }
     let q = p / 4.5; let r1 = 1. - abs(2. * wv(q, 11) - 1.); let r2 = 1. - abs(2. * wv(q + vec3f(7.3, 0., 0.), 12) - 1.);
@@ -1077,7 +1083,7 @@ const STC = array<vec3f, 4>(vec3f(1., .70, .36), vec3f(.42, .66, 1.), vec3f(1., 
 // x: how far inside a cell (0 on the lane between two), y: a number of the cell's own
 fn gran(p: vec3f, t: f32) -> vec2f {
   let c0 = floor(p - .5); var d1 = 9.; var d2 = 9.; var id = 0.;
-  for (var i = 0; i < 8; i++) {
+  for (var i = 0; i < 8 + zi(); i++) {
     let c = c0 + vec3f(f32(i & 1), f32((i >> 1) & 1), f32(i >> 2)); let hh = h3(c + 3.7);
     let r = p - c - .5 - .38 * sin(hh * 6.283 + t * (.6 + hh.zxy)); let d = dot(r, r);
     if (d < d1) { d2 = d1; d1 = d; id = hh.x; } else if (d < d2) { d2 = d; }
@@ -1103,7 +1109,7 @@ fn sunS(n: vec3f, rd: vec3f, k: i32, sd: f32) -> vec3f {
 // raised rim; the fresh ones have a bright halo thrown out round them. x: height, y: halo.
 fn crat(p: vec3f, sd: f32) -> vec2f {
   let c0 = floor(p - .5); var h = 0.; var ej = 0.;
-  for (var i = 0; i < 8; i++) {
+  for (var i = 0; i < 8 + zi(); i++) {
     let c = c0 + vec3f(f32(i & 1), f32((i >> 1) & 1), f32(i >> 2)); let hh = h3(c + sd);
     let r = .1 + .2 * hh.z * hh.z; let d = length(p - c - .25 - .5 * hh) / r;
     if (d < 1.7) {
@@ -1203,7 +1209,7 @@ fn ringworld(rd: vec3f, P: vec3f, R: f32, n: vec3f, sd: f32, px: f32, bt: f32) -
   let a = dot(dp, dp); let b = dot(rp, dp); let c = dot(rp, rp) - R * R; let D = b * b - a * c;
   if (D < 0. || a < 1e-8) { return vec4f(0.); }
   let e1 = normalize(cross(n, select(vec3f(1., 0., 0.), vec3f(0., 0., 1.), abs(n.x) > .9))); let e2 = cross(n, e1);
-  for (var k = 0; k < 2; k++) {
+  for (var k = 0; k < 2 + zi(); k++) {
     let t = (-b + select(-1., 1., k == 1) * sqrt(D)) / a;
     if (t <= 0. || t > bt) { continue; }
     let q = ro + rd * t; let hh = dot(q, n) / H; let qp = q - n * dot(q, n); let an = atan2(dot(qp, e2), dot(qp, e1));
@@ -1232,7 +1238,7 @@ fn dshell(rd: vec3f, P: vec3f, R: f32, n: vec3f, sd: f32, px: f32, bt: f32) -> v
   let b = dot(P, rd); let m2 = dot(P, P) - b * b;
   if (m2 > R * R) { return vec4f(0.); }
   let hc = sqrt(R * R - m2);
-  for (var k = 0; k < 2; k++) {
+  for (var k = 0; k < 2 + zi(); k++) {
     let t = b + select(-hc, hc, k == 1);
     if (t <= 0. || t > bt) { continue; }
     let nn = (rd * t - P) / R;
@@ -1281,7 +1287,7 @@ fn wreck(rd: vec3f, P: vec3f, R: f32, n: vec3f, sd: f32, px: f32, bt: f32, L: ve
   let ro = vec3f(dot(-P, a0), dot(-P, e1), dot(-P, a2)) / R; let rl = vec3f(dot(rd, a0), dot(rd, e1), dot(rd, a2));
   let Ll = vec3f(dot(L, a0), dot(L, e1), dot(L, a2));
   var s = t0 / R; var hit = false;
-  for (var k = 0; k < 48; k++) {
+  for (var k = 0; k < 48 + zi(); k++) {
     let d = wreckD(ro + rl * s, sd);
     if (d < max(.0015, px * s)) { hit = true; break; }
     s += d; if (s > t1 / R) { break; }
@@ -1384,7 +1390,7 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
       }
       if (Q.w > .5) {
         // a sungrazer has broken up: five pieces strung out behind and ahead along its path, each a small head of gas
-        for (var k = 0; k < 5; k++) {
+        for (var k = 0; k < 5 + zi(); k++) {
           let hk = h3(vec3f(f32(k), Q.y, 3.)); let B = P.xyz + S.xyz * (f32(k) - 2.2 + hk.x) * 5e4 + (hk - .5) * 1.2e4; let b2 = dot(B, rd);
           if (b2 > 0. && b2 < bt) {
             let d2 = length(cross(B, rd));
@@ -1425,7 +1431,7 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
       // ruins: what someone built and left (see the functions above); the beacons pulse one after another along a row
       let S = g.bd[i * 4 + 2]; let v = i32(Q.z);
       if (v == 2) {
-        for (var k = 0; k < 9; k++) {
+        for (var k = 0; k < 9 + zi(); k++) {
           let B = P.xyz + S.xyz * (f32(k) - 4.) * P.w * .2; let b2 = dot(B, rd);
           if (b2 > 0. && b2 < bt) {
             let dm = length(cross(B, rd)); let pu = exp(-fract(t * .25 - f32(k) / 9.) * 9.);
@@ -1449,7 +1455,7 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
     if (ty == 3 && Q.z > 1.5 && Q.z < 2.5 && dot(P.xyz, P.xyz) < P.w * P.w * 1e6) {
       // a volcanic moon's plumes: umbrellas of gas thrown up from two vents, pale blue where the star lights them
       let L = g.bd[i * 4 + 3].xyz;
-      for (var k = 0; k < 2; k++) {
+      for (var k = 0; k < 2 + zi(); k++) {
         let v = normalize(h3(vec3f(Q.y, f32(k), 5.)) - .5); let B = P.xyz + v * P.w * 1.1; let b2 = dot(B, rd);
         if (b2 > 0. && b2 < bt) {
           let d2 = length(cross(B, rd)) / P.w; let up = dot(rd * b2 - P.xyz, v) / P.w - 1.;
@@ -1486,7 +1492,7 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
         let hc = sqrt(P.w * P.w - dm * dm); let t0 = max(b - hc, 0.); let t1 = min(b + hc, bt);
         if (t1 > t0) {
           let dt = (t1 - t0) / 12.; var acc = vec3f(0.);
-          for (var k = 0; k < 12; k++) {
+          for (var k = 0; k < 12 + zi(); k++) {
             let q = (rd * (t0 + (f32(k) + .5) * dt) - P.xyz) / P.w; let r = length(q); let d = q / max(r, 1e-4);
             let f = vN(d * 4. + Q.y); let f2 = vN(d * vec3f(9., 30., 9.) + 5. + f * 3.); let f3 = vN(d * 70. + f * 4.);
             let sh = exp(-pow((r - .8 - .1 * f) / .035, 2.)) * pow(f2, 3.) * (2. + 6. * pow(f3, 4.)) + exp(-pow((r - .55) / .2, 2.)) * .03 * f + exp(-r * r / .012) * .5;
@@ -1505,7 +1511,7 @@ fn skyT(y0: f32, ry: f32) -> f32 {
   let r0 = g.pl.x + max(y0, 0.); let sh = shell(r0, ry, 1600.); let t0 = max(sh.x, 0.);
   if (sh.y <= t0) { return 1.; }
   let dt = (sh.y - t0) / 12.; var s = 0.;
-  for (var i = 0; i < 12; i++) {
+  for (var i = 0; i < 12 + zi(); i++) {
     let t = t0 + (f32(i) + .5) * dt; let h = max(sqrt(r0 * r0 + 2. * r0 * ry * t + t * t) - g.pl.x, 0.);
     s += .0032 * exp(-h / 75.) + .0069 * exp(-h / 160.);
   }
@@ -1523,7 +1529,7 @@ fn sky(y0: f32, rd: vec3f, full: bool) -> vec3f {
     let k = (1. - dk) * ss(.74, .9, abs(sin(g.cam.z / g.pl.x)));
     if (k > .01) {
       let tm = g.cam.w; var au = vec3f(0.);
-      for (var j = 0; j < 3; j++) {
+      for (var j = 0; j < 3 + zi(); j++) {
         let p = rd.xz / (rd.y + .1 + .07 * f32(j)); let w = vN(vec3f(p * .6, tm * .03));
         let cu = pow(sat(1. - abs(vN(vec3f(p.x * 1.1 + w * 2.5, p.y * .35, tm * .02)) - .5) * 6.), 2.);
         au += mix(vec3f(.08, 1., .4), vec3f(.65, .15, .85), f32(j) * .5) * cu * (.35 + .65 * vN(vec3f(p.x * 26., p.y * 5., tm * .5))) * (1. - .25 * f32(j));
@@ -1571,7 +1577,7 @@ fn lavaC(wp: vec3f, dk: f32, fr: f32) -> vec3f {
 // rings on the water where rain falls: in each cell of two grids a drop lands now and then, and a ring runs out from it
 fn rings(p: vec2f) -> vec2f {
   var o = vec2f(0.);
-  for (var l = 0; l < 2; l++) {
+  for (var l = 0; l < 2 + zi(); l++) {
     let q = p * (1.1 + .6 * f32(l)) + f32(l) * 17.3; let h = h3(vec3f(floor(q), f32(l)));
     let ph = fract(g.cam.w * (.8 + .5 * h.z) + h.x * 7.); let v = fract(q) - .5 - (h.xy - .5) * .5; let d = max(length(v), 1e-3);
     o += v / d * sin((d - ph * .45) * 55.) * exp(-pow((d - ph * .45) / .05, 2.)) * (1. - ph);
@@ -1603,13 +1609,21 @@ fn lh(ix: i32, iz: i32, n: i32, sd: u32) -> f32 {
   h = (h ^ (h >> 13u)) * 1274126177u; h = h ^ (h >> 16u);
   return f32(h) * 2.3283064e-10;
 }
+fn lw(i: i32, n: i32) -> u32 { return u32(i + 64 * n) % u32(n); }
+fn lhw(x: u32, z: u32, sd: u32) -> f32 { var h = x * 374761393u + z * 668265263u + sd * 2246822519u; h = (h ^ (h >> 13u)) * 1274126177u; h = h ^ (h >> 16u); return f32(h) * 2.3283064e-10; }
 fn pn(p: vec2f, n: i32, sd: u32) -> f32 {
   let q = p * f32(n); let i = floor(q); let f = q - i; let u = f * f * (3. - 2. * f); let x = i32(i.x); let z = i32(i.y);
-  return mix(mix(lh(x, z, n, sd), lh(x + 1, z, n, sd), u.x), mix(lh(x, z + 1, n, sd), lh(x + 1, z + 1, n, sd), u.x), u.y);
+  // (the lattice is wrapped once for each corner coordinate and not inside every hash: the same numbers as lh gives,
+  // with far less for the shader compiler to chew, which this noise, used everywhere, was most of)
+  let x0 = lw(x, n); let x1 = lw(x + 1, n); let z0 = lw(z, n); let z1 = lw(z + 1, n);
+  return mix(mix(lhw(x0, z0, sd), lhw(x1, z0, sd), u.x), mix(lhw(x0, z1, sd), lhw(x1, z1, sd), u.x), u.y);
 }
 fn pf(p: vec2f, n0: i32, oct: i32, sd: u32) -> f32 {
   var a = .5; var s = 0.; var n = n0;
-  for (var i = 0; i < oct; i++) { s += a * pn(p, n, sd + u32(i)); n *= 2; a *= .5; }
+  // (the count is not a constant to the compiler (the time is never below 0), so this stays a loop and is not
+  // written out octave by octave at every place the land's height is asked for)
+  let no = oct + zi();
+  for (var i = 0; i < no; i++) { s += a * pn(p, n, sd + u32(i)); n *= 2; a *= .5; }
   return s / (1. - 2. * a);
 }
 // a planet of radius R: seed sd, relief amp times as high as at home, the share sea of its range under water. The
@@ -2030,7 +2044,7 @@ const W_BAKE = S_B + LAND_FN + FLN + BEN + /*wgsl*/`
     st = select(select(st, 2., ch > .05), 4., caught(c.xy, w) && ph > .55 && ph < .88);
   } else if (ch > .02) {
     // prey: is a hunting herd next door after this one?
-    for (var d = 0; d < 8; d++) {
+    for (var d = 0; d < 8 + zi(); d++) {
       let hc = c.xy - DIR8[d];
       if (huntOf(hc, beastKind(hc), w) == d) {
         if (c.z == 0) {

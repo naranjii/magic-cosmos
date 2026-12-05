@@ -3,7 +3,7 @@
 **Start on the sea bed, swim up through the surface, and keep going: past floating islands, out into space, to other planets, other stars and other galaxies.**
 
 Every planet can be landed on and every sea dived into. Some have peoples on them, with towns, languages and a history you can read.
-And all of it is made by code: no images, no 3D models, no sound files. The whole universe fits in **one 304 KB HTML file**.
+And all of it is made by code: no images, no 3D models, no sound files. The whole universe fits in **one 305 KB HTML file**.
 
 ![An asteroid belt turning around a crystal monolith, high above the sea](.github/screenshots/monolith.jpg)
 
@@ -18,6 +18,10 @@ Magic Cosmos is built on [Abyssal Garden](https://github.com/Noniv/abyssal-garde
 3. Swim around, then hold `E` to rise. Keep holding it.
 
 Nothing to install, and it works offline. It needs a browser with **WebGPU**. If you see *"This scene needs WebGPU"*, update your browser or switch to Chrome / Edge.
+
+The first visit takes about half a minute before **Dive in** appears, while your graphics card compiles the shaders; later visits take a few seconds. The sky and the land go on compiling while you swim, so for the first minute the surface may hold you under water for a moment.
+
+**On Linux** Chrome does not switch WebGPU on by itself. If you see *"No WebGPU adapter found"*, open `chrome://flags`, enable **Unsafe WebGPU Support** and **Vulkan**, and restart the browser (or start it with `--enable-unsafe-webgpu --enable-features=Vulkan`). It needs a working Vulkan driver.
 
 | | |
 |---|---|

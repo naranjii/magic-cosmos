@@ -8,10 +8,10 @@ const rot = matchMedia('(orientation:portrait) and (pointer:coarse)');
 // loading bar: each stage glides it to `to` (the share done) over ~`ms` on the compositor, so it moves while this
 // thread is busy
 let loaded = 0, dead; // dead: the graphics device was lost
+const glide = (to, ms) => { const a = $('b').animate({ transform: [`scaleX(${loaded})`, `scaleX(${to})`] }, { duration: ms, fill: 'forwards', easing: 'cubic-bezier(.3,.5,.5,1)' }); loaded = to; return a; };
 const say = (m, to, ms) => {
   if (!dead) $('s').textContent = m;
-  const a = $('b').animate({ transform: [`scaleX(${loaded})`, `scaleX(${to})`] }, { duration: ms, fill: 'forwards', easing: 'cubic-bezier(.3,.5,.5,1)' });
-  loaded = to;
+  const a = glide(to, ms);
   // go on once the animation runs: one not started before the thread gets busy stays stuck (timer: hidden tabs)
   return new Promise((r) => { a.ready.then(() => setTimeout(r)); setTimeout(r, document.hidden ? 0 : 1e3); });
 };
@@ -33,7 +33,33 @@ const ctx = canvas.getContext('webgpu'), FMT = navigator.gpu.getPreferredCanvasF
 const Q = device.queue, HDR = 'rgba16float', DEPTH = 'depth32float';
 const TU = GPUTextureUsage, BU = GPUBufferUsage, SS = GPUShaderStage;
 
-const mod = (code) => device.createShaderModule({ code });
+const MLEN = new WeakMap(), PT = []; window.PT = PT;
+const mod = (code) => { const m = device.createShaderModule({ code }); MLEN.set(m, code.length); return m; };
+// Pipelines are compiled by the browser off this thread and several at once, so the page (and the browser's other
+// tabs) stay alive while it works: each is asked for at once and handed out as a holder (h.p: the pipeline, once it
+// is there); pipes() waits for all asked for so far, moving the loading bar as they come in. A pass takes a holder
+// where it takes a pipeline.
+const PIPES = []; let pipeN = 0, pipeK = 0, pipeT = 0;
+const holdP = (pr) => {
+  const h = { p: null, getBindGroupLayout: (i) => h.p.getBindGroupLayout(i) }; pipeN++;
+  PIPES.push(pr.then((p) => { h.p = p; pipeK++; if (pipeT && !dead) { $('s').textContent = `Compiling shaders… ${pipeK} of ${pipeN}`; glide(0.05 + 0.2 * pipeK / pipeN, 400); } }));
+  return h;
+};
+// Four pipelines take most of the compiling (the land, the sky and space behind everything, and the two that work out
+// what grows and lives on the ground), and none of them is seen from under water, where one starts. They are asked
+// for only once the others are there (LATER: while set, rPipe keeps the asking for then), and are compiled while the
+// world is built and while one swims: until they are there (LATE) nothing above the water is drawn, and the surface
+// holds the swimmer.
+let LATER = 0, LATE = 0, lateN = 0; const LQ = [];
+// (a few at a time, by how many cores there are: more would take the machine from the frames being drawn meanwhile)
+const lateGo = () => { let k = 0; const nx = () => k < LQ.length ? LQ[k++]().then(nx) : 0, w = SEQON ? 1 : max(1, min(3, (navigator.hardwareConcurrency >> 1) - 1)); return Promise.all(Array.from({ length: w }, nx)); };
+const lateRun = () => lateGo().catch((e) => { console.error(e); dead = body.className = 'l e'; $('s').textContent = 'Failed to start: ' + e.message; });
+const lateSay = () => { if (NAV) toast('The sky and the land are still being made: a moment more'); };
+let SEQ = Promise.resolve(); const SEQON = /seq/.test(location.search);
+const rPipe = (d) => { let t = performance.now();
+  if (LATER) { const h = { p: null, getBindGroupLayout: (i) => h.p.getBindGroupLayout(i) }, need = LATER === 1; lateN += need; LQ.push(() => (t = performance.now(), device.createRenderPipelineAsync(d)).then((p) => { h.p = p; if (need && !--lateN) LATE = 1; PT.push([(performance.now() - t) | 0, -1, MLEN.get(d.vertex.module), d.vertex.entryPoint, d.fragment.entryPoint, 'late']); })); return h; } const pr = SEQON ? (SEQ = SEQ.then(() => { t = performance.now(); return device.createRenderPipelineAsync(d); })) : device.createRenderPipelineAsync(d); pr.then(() => PT.push([(performance.now() - t) | 0, t | 0, MLEN.get(d.vertex.module), d.vertex.entryPoint, d.fragment ? d.fragment.entryPoint : '-', JSON.stringify(d.vertex.constants || '')])); return holdP(pr); }, cPipe = (d) => holdP(device.createComputePipelineAsync(d));
+const pipes = async () => { pipeT = 1; while (PIPES.length) await Promise.all(PIPES.splice(0)); pipeT = 0; };
+for (const C of [GPURenderPassEncoder, GPUComputePassEncoder]) { const f = C.prototype.setPipeline; C.prototype.setPipeline = function (h) { f.call(this, h.p || h); }; }
 const buf = (data, usage) => { const b = device.createBuffer({ size: (data.byteLength + 3) & ~3, usage: usage | BU.COPY_DST }); Q.writeBuffer(b, 0, data.buffer || data, data.byteOffset || 0, data.byteLength); return b; };
 const tex = (w, h, format, usage, o = {}) => device.createTexture({ size: [w, h, o.d || 1], format, usage, mipLevelCount: o.mips || 1, sampleCount: o.samples || 1, dimension: o.d ? '3d' : '2d' });
 
@@ -86,7 +112,7 @@ const pl0 = device.createPipelineLayout({ bindGroupLayouts: [bgl0] });
 const bglBlit = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: SS.FRAGMENT, texture: {} }, { binding: 1, visibility: SS.FRAGMENT, sampler: {} }] });
 const plBlit = device.createPipelineLayout({ bindGroupLayouts: [bglBlit] });
 const mBlit = mod(W_BLIT);
-const blitPipe = (entry, format, add) => device.createRenderPipeline({ layout: plBlit, vertex: { module: mBlit, entryPoint: 'vs' },
+const blitPipe = (entry, format, add) => rPipe({ layout: plBlit, vertex: { module: mBlit, entryPoint: 'vs' },
   fragment: { module: mBlit, entryPoint: entry, targets: [{ format, blend: add ? { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } } : undefined }] } });
 const pMip8 = blitPipe('fsMip', 'rgba8unorm'), pMip16 = blitPipe('fsMip', HDR), pDown0 = blitPipe('fsDown0', HDR), pDown = blitPipe('fsDown', HDR), pUp = blitPipe('fsUp', HDR, true);
 const blitBG = (view) => device.createBindGroup({ layout: bglBlit, entries: [{ binding: 0, resource: view }, { binding: 1, resource: sClamp }] });
@@ -101,19 +127,19 @@ const ibAnim = { arrayStride: 32, stepMode: 'instance', attributes: [A(2, 0, 'fl
 const ibBub = { arrayStride: 32, stepMode: 'instance', attributes: [A(0, 0, 'float32x4'), A(1, 16, 'float32x4')] };
 const ibSnow = { arrayStride: 16, stepMode: 'instance', attributes: [A(0, 0, 'float32x4')] };
 
-const scenePipe = (m, vsE, fsE, buffers, o = {}) => device.createRenderPipeline({ layout: pl0,
+const scenePipe = (m, vsE, fsE, buffers, o = {}) => rPipe({ layout: pl0,
   vertex: { module: m, entryPoint: vsE, buffers, constants: o.constants },
-  fragment: { module: m, entryPoint: fsE, targets: [{ format: HDR, blend: o.blend }] },
+  fragment: { module: m, entryPoint: fsE, targets: [{ format: HDR, blend: o.blend }], constants: o.fc },
   primitive: { topology: o.strip ? 'triangle-strip' : 'triangle-list', cullMode: o.cull || 'none' },
   depthStencil: { format: DEPTH, depthWriteEnabled: !o.blend, depthCompare: 'greater' }, multisample: { count: AA } });
-const shadowPipe = (m, vsE, buffers, o = {}) => device.createRenderPipeline({ layout: pl0,
+const shadowPipe = (m, vsE, buffers, o = {}) => rPipe({ layout: pl0,
   vertex: { module: m, entryPoint: vsE, buffers, constants: o.constants },
   primitive: { topology: o.strip ? 'triangle-strip' : 'triangle-list', cullMode: o.cull || 'none' },
   depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 1.5 } });
 
 await say('Compiling shaders…', 0.05, 300);
 const mSolid = mod(W_SOLID), mLeaf = mod(W_LEAF), mAnim = mod(W_ANIM), mSurf = mod(W_SURF()), mSpr = mod(W_SPR), mLand = mod(W_LAND());
-const pLand = scenePipe(mLand, 'vs', 'fs', []);
+LATER = 1; const pLand = scenePipe(mLand, 'vs', 'fs', []); LATER = 0;
 // index buffer of the land grids (65 x 65 vertices): the whole grid, then four rings whose hole (32 x 32 cells) is
 // shifted by 0 or 1 cell in x and in z, to sit exactly over the finer grid inside wherever that one has snapped to
 const LANDN = 64 * 64 * 6, LANDR = (64 * 64 - 32 * 32) * 6, ibLand = (() => {
@@ -132,7 +158,8 @@ const pLeafS = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: 
 const pLeafF = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3 } });
 const pFish = scenePipe(mAnim, 'vsFish', 'fsFish', [vbSolid, ibAnim]);
 const pManta = scenePipe(mAnim, 'vsManta', 'fsManta', [vbSolid, ibAnim]);
-const pSurf = scenePipe(mSurf, 'vs', 'fs', [], { strip: true }), pBack = scenePipe(mSurf, 'vsB', 'fsB', [], { strip: true });
+const pSurfU = scenePipe(mSurf, 'vs', 'fs', [], { strip: true, fc: { UP: 0 } }), pBackU = scenePipe(mSurf, 'vsB', 'fsB', [], { strip: true, fc: { UP: 0 } });
+LATER = 1; const pSurf = scenePipe(mSurf, 'vs', 'fs', [], { strip: true }), pBack = scenePipe(mSurf, 'vsB', 'fsB', [], { strip: true }); LATER = 0;
 const pBub = scenePipe(mSpr, 'vsBub', 'fsBub', [ibBub], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
 const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
 const pSnow = scenePipe(mSpr, 'vsSnow', 'fsSnow', [ibSnow], { strip: true, blend: ADD });
@@ -173,18 +200,20 @@ const bglF = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: 
 const bgFl = tFl.map((t) => device.createBindGroup({ layout: bglF, entries: [{ binding: 0, resource: t.createView() }] }));
 const passBake = tFl.map((t) => ({ colorAttachments: [{ view: t.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, -1, 0, 0] }] }));
 const mBake = mod(W_BAKE), mFlora = mod(W_FLORA()), plF = device.createPipelineLayout({ bindGroupLayouts: [bgl0, bglF] });
-const pBake = [5.5, 22].map((CS) => device.createRenderPipeline({ layout: pl0, vertex: { module: mBake, entryPoint: 'vs' },
+LATER = 2;
+const pBake = [5.5, 22].map((CS) => rPipe({ layout: pl0, vertex: { module: mBake, entryPoint: 'vs' },
   fragment: { module: mBake, entryPoint: 'fs', constants: { CS }, targets: [{ format: 'rgba32float' }] } }));
 // the animals: what each one is and the ground under it (see fsB)
 const tBe = tex(128, 64, 'rgba32float', TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING | TU.COPY_SRC);
 const bgBe = device.createBindGroup({ layout: bglF, entries: [{ binding: 0, resource: tBe.createView() }] });
 const passBakeB = { colorAttachments: [{ view: tBe.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, -1, 0, 0] }] };
-const pBakeB = device.createRenderPipeline({ layout: pl0, vertex: { module: mBake, entryPoint: 'vs' }, fragment: { module: mBake, entryPoint: 'fsB', targets: [{ format: 'rgba32float' }] } });
-const pBeast = device.createRenderPipeline({ layout: plF, vertex: { module: mFlora, entryPoint: 'vsB', buffers: [vbSolid] },
+const pBakeB = rPipe({ layout: pl0, vertex: { module: mBake, entryPoint: 'vs' }, fragment: { module: mBake, entryPoint: 'fsB', targets: [{ format: 'rgba32float' }] } });
+LATER = 0;
+const pBeast = rPipe({ layout: plF, vertex: { module: mFlora, entryPoint: 'vsB', buffers: [vbSolid] },
   fragment: { module: mFlora, entryPoint: 'fs', targets: [{ format: HDR }] }, primitive: { topology: 'triangle-list', cullMode: 'none' },
   depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' }, multisample: { count: AA } });
 const pBugs = scenePipe(mod(W_BUGS()), 'vs', 'fs', [], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } } });
-const pFlora = [5.5, 22].map((CS) => device.createRenderPipeline({ layout: plF, vertex: { module: mFlora, entryPoint: 'vs', buffers: [vbSolid], constants: { CS } },
+const pFlora = [5.5, 22].map((CS) => rPipe({ layout: plF, vertex: { module: mFlora, entryPoint: 'vs', buffers: [vbSolid], constants: { CS } },
   fragment: { module: mFlora, entryPoint: 'fs', targets: [{ format: HDR }] }, primitive: { topology: 'triangle-list', cullMode: 'none' },
   depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' }, multisample: { count: AA } }));
 const pRain = scenePipe(mSpr, 'vsRain', 'fsRain', [ibSnow], { strip: true, blend: ADD });
@@ -197,16 +226,21 @@ const pSolidSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid]), pTerrSh = shadowP
 const pLeafSh = shadowPipe(mLeaf, 'vs', [ibLeaf], { strip: true, constants: { ROWS: 3 } });
 
 const mWater = mod(W_WATER);
-const pWater = device.createRenderPipeline({ layout: 'auto', vertex: { module: mWater, entryPoint: 'vs' }, fragment: { module: mWater, entryPoint: 'fs', targets: [{ format: HDR }] } });
+const pWater = rPipe({ layout: 'auto', vertex: { module: mWater, entryPoint: 'vs' }, fragment: { module: mWater, entryPoint: 'fs', targets: [{ format: HDR }] } });
+const mRays = mod(W_RAYS), mPost = mod(W_POST), mRB = mod(W_RBLUR);
+const pRB = rPipe({ layout: 'auto', vertex: { module: mRB, entryPoint: 'vs' }, fragment: { module: mRB, entryPoint: 'fs', targets: [{ format: HDR }] } });
+const pRays = rPipe({ layout: 'auto', vertex: { module: mRays, entryPoint: 'vs' }, fragment: { module: mRays, entryPoint: 'fs', targets: [{ format: HDR }] } });
+const pPost = rPipe({ layout: 'auto', vertex: { module: mPost, entryPoint: 'vs' }, fragment: { module: mPost, entryPoint: 'fs', targets: [{ format: FMT }] } });
+const mDens = mod(W_DENS), pDens = cPipe({ layout: 'auto', compute: { module: mDens, entryPoint: 'main' } });
+const mNeb = mod(W_NEB), pNeb = rPipe({ layout: 'auto', vertex: { module: mNeb, entryPoint: 'vs' }, fragment: { module: mNeb, entryPoint: 'fs', targets: [{ format: HDR }] } });
+const mDetail = mod(W_DETAIL), pDetail = rPipe({ layout: 'auto', vertex: { module: mDetail, entryPoint: 'vs' }, fragment: { module: mDetail, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] } });
+// every pipeline has been asked for by now: wait for them here, with the count on the loading screen
+await pipes(); lateRun();
 const bgWater = device.createBindGroup({ layout: pWater.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uboW } }] });
 const waterViews = [0, 1, 2, 3, 4].map((m) => tWater.createView({ baseMipLevel: m, mipLevelCount: 1 }));
 const waterBG = waterViews.map((v) => blitBG(v));
 const waterPass = waterViews.map((v) => ({ colorAttachments: [colorAtt(v, true)] }));
 
-const mRays = mod(W_RAYS), mPost = mod(W_POST), mRB = mod(W_RBLUR);
-const pRB = device.createRenderPipeline({ layout: 'auto', vertex: { module: mRB, entryPoint: 'vs' }, fragment: { module: mRB, entryPoint: 'fs', targets: [{ format: HDR }] } });
-const pRays = device.createRenderPipeline({ layout: 'auto', vertex: { module: mRays, entryPoint: 'vs' }, fragment: { module: mRays, entryPoint: 'fs', targets: [{ format: HDR }] } });
-const pPost = device.createRenderPipeline({ layout: 'auto', vertex: { module: mPost, entryPoint: 'vs' }, fragment: { module: mPost, entryPoint: 'fs', targets: [{ format: FMT }] } });
 
 // ---------------------------------------------------------------- sun + shadow matrix
 const SUN = (() => { const v = [0.27, 1, -0.24], l = hypot(...v); return v.map((c) => c / l); })();
@@ -232,7 +266,7 @@ addEventListener('pagehide', () => keep('cosmosLoad', ''));
 let D;
 {
   const prims = primBuffer();
-  const m = mod(W_DENS), p = device.createComputePipeline({ layout: 'auto', compute: { module: m, entryPoint: 'main' } });
+  const p = pDens;
   const size = NX * NY * NZ * 4;
   const u = new ArrayBuffer(48), uu = new Uint32Array(u), uf = new Float32Array(u);
   uu[0] = NX; uu[1] = NY; uu[2] = NZ; uf[4] = OX; uf[5] = OY; uf[6] = OZ; uf[7] = VS;
@@ -402,7 +436,7 @@ Q.writeTexture({ texture: tMap }, Wd.gm, { bytesPerRow: 2048 }, [512, 512]);
 
 // ---------------------------------------------------------------- one-time bakes: nebula cube, detail texture, shadow map
 {
-  const m = mod(W_NEB), p = device.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format: HDR }] } });
+  const p = pNeb;
   for (let f = 0; f < 6; f++) {
     const e = device.createCommandEncoder(), r = e.beginRenderPass({ colorAttachments: [colorAtt(tNeb.createView({ dimension: '2d', baseArrayLayer: f, arrayLayerCount: 1 }), true)] });
     r.setPipeline(p); r.setBindGroup(0, device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: buf(new Float32Array([f, NEB, 0, 0]), BU.UNIFORM) } }] })); r.draw(3); r.end();
@@ -410,7 +444,7 @@ Q.writeTexture({ texture: tMap }, Wd.gm, { bytesPerRow: 2048 }, [512, 512]);
   }
 }
 {
-  const m = mod(W_DETAIL), p = device.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] } });
+  const p = pDetail;
   const e = device.createCommandEncoder();
   let r = e.beginRenderPass({ colorAttachments: [colorAtt(tDetail.createView({ baseMipLevel: 0, mipLevelCount: 1 }), true)] });
   r.setPipeline(p); r.draw(3); r.end();
@@ -570,7 +604,7 @@ function render() {
   let r = e.beginRenderPass(waterPass[0]); r.setPipeline(pWater); r.setBindGroup(0, bgWater); r.draw(3); r.end();
   for (let i = 1; i < 5; i++) { r = e.beginRenderPass(waterPass[i]); r.setPipeline(pMip16); r.setBindGroup(0, waterBG[i - 1]); r.draw(3); r.end(); }
   // what grows around the camera, worked out anew each frame
-  const alive = ground && cy > 0.5 && cy < 5000, flora = alive && (m[95] & 31) > 0, beasts = ground && cy < 1500 && m[95] >= 32;
+  const alive = LATE && ground && cy > 0.5 && cy < 5000, flora = alive && pBake[0].p && pBake[1].p && (m[95] & 31) > 0, beasts = LATE && pBakeB.p && ground && cy < 1500 && m[95] >= 32;
   if (beasts) { r = e.beginRenderPass(passBakeB); r.setPipeline(pBakeB); r.setBindGroup(0, bg0); r.draw(3); r.end(); }
   if (flora) for (let i = 0; i < 2; i++) { r = e.beginRenderPass(passBake[i]); r.setPipeline(pBake[i]); r.setBindGroup(0, bg0); r.draw(3); r.end(); }
   // scene
@@ -613,11 +647,11 @@ function render() {
   if (sea) {
     // kelp in the lakes and seas beyond the home reef
     if (cy < 0 && cx * cx + cz * cz > 30625) { r.setPipeline(pWeed); r.draw(16, 5184); }
-    r.setPipeline(pSurf); r.draw(4);
+    r.setPipeline(pSurf.p ? pSurf : pSurfU); r.draw(4);
     if (nLR) { r.setPipeline(pManta); r.setVertexBuffer(1, ibLakeRay); r.setIndexBuffer(ibMesh, 'uint32'); r.setVertexBuffer(0, vbMesh); r.drawIndexed(MANTA.ib.length, nLR, MANTA.i0, MANTA.v0, 0); }
     if (nLF) { r.setPipeline(pFish); r.setVertexBuffer(1, ibLakeFish); r.setIndexBuffer(ibMesh, 'uint32'); r.setVertexBuffer(0, vbMesh); r.drawIndexed(FISH.ib.length, nLF, FISH.i0, FISH.v0, 0); }
   }
-  if (ground) {
+  if (ground && LATE) {
     // the land: the finest grid whole, then each coarser ring with its hole over the grid inside it
     r.setPipeline(pLand); r.setIndexBuffer(ibLand, 'uint32'); r.drawIndexed(LANDN, 1, 0, 0, 0);
     for (let k = 1, s = 4; k < 9; k++, s *= 2) {
@@ -630,7 +664,7 @@ function render() {
     for (let i = 0; i < 2; i++) { r.setPipeline(pFlora[i]); r.setBindGroup(1, bgFl[i]); r.drawIndexed(NKIT, 16384); }
   }
   if (beasts) { r.setVertexBuffer(0, vbKit2); r.setIndexBuffer(ibKit2, 'uint32'); r.setPipeline(pBeast); r.setBindGroup(1, bgBe); r.drawIndexed(NKIT2, 4096); }
-  r.setPipeline(pBack); r.draw(4);
+  r.setPipeline(pBack.p ? pBack : pBackU); r.draw(4);
   if (!sea && home) {
     r.setPipeline(pGl); r.setVertexBuffer(0, ibSkyGl); r.draw(4, nSkyGl);
     r.setPipeline(pAur); r.draw(402, 3);
@@ -752,6 +786,7 @@ function frame(now) {
       // keep the true speed
       const hk = Rb / (Rb + (F[CY] > 0 ? F[CY] : 0));
       x = F[CX] + vx * dt * hk; y = F[CY] + vy * dt; z = F[CZ] + vz * dt;
+      if (!LATE && F[CY] < 0 && y > -1.2) { y = -1.2; lateSay(); }
       // the reef holds the swimmer in the home sea, and its rim keeps out who comes from outside. Beyond it every lake
       // and sea can be swum in, down to its bed; ice and lava are solid, and so is the land
       rad = sqrt(x * x + z * z);
@@ -777,6 +812,8 @@ function frame(now) {
 
 // ---------------------------------------------------------------- input
 const key = (e, v) => {
+  // (nothing that leaves the water before what is above it is there)
+  if (!LATE && v && /^(Digit[7890]|Key[TNLG])$/.test(e.code)) { lateSay(); return; }
   if (NAV && navKey(e, v)) return; // (nav.js: not before it has run)
   switch (e.code) {
     case 'KeyW': kf = v; break; case 'KeyS': kb = v; break; case 'KeyA': kl = v; break; case 'KeyD': kr = v; break;
