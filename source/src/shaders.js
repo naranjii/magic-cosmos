@@ -1311,9 +1311,11 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
     let dm = length(cross(P.xyz, rd));
     if (ty == 1 && b > 0.) {
       // a sun's corona; from far away a steady point of light to steer by
+      // (the point comes up out of the sky's own stars as the sun is neared, from a star cell off: the suns of the
+      // cells around are listed only that far, and would else spring up at full strength close by)
       let col = STC[i32(Q.z)];
       // (seen from near, the glow round the limb is held back so that what stands off it shows)
-      c += col * (exp(-max(dm - P.w, 0.) / (P.w * .3)) * mix(.9, .3, ss(30., 300., P.w / (b * px))) + pow(P.w / max(dm, P.w), 2.5) * .16 + exp(-pow(dm / (b * px * 1.8), 2.)) * 3. * ss(3., .8, P.w / (b * px)));
+      c += col * (exp(-max(dm - P.w, 0.) / (P.w * .3)) * mix(.9, .3, ss(30., 300., P.w / (b * px))) + pow(P.w / max(dm, P.w), 2.5) * .16 + exp(-pow(dm / (b * px * 1.8), 2.)) * 3. * ss(3., .8, P.w / (b * px)) * ss(5e7, 2e7, b));
       if (P.w > b * px * 10. && dm > P.w * .97 && dm < P.w * 2.4) {
         // From near: prominences, tongues of gas standing off the limb where the field holds them up (tall and slow on
         // a red giant, none on a white dwarf); streamers, the rays of the corona; and now and then a flare
