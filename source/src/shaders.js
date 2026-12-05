@@ -873,7 +873,9 @@ fn galMarch(lo: vec3f, ld: vec3f, R: f32, ty: f32, tint: i32, C: vec4f, jit: f32
     L += galC(q, R, ty, tint, C) * galD(q, R, ty, C) * T * dt;
     if (ty < 1.5) { T *= exp(-galDust(q, R, C) * dt); }
   }
-  return L;
+  // (from inside the bulge, as beside the black hole, the light along a ray through the heart is pressed down: a glow
+  // round the hole, not a white-out)
+  return L / (1. + 6. * max(L.r, max(L.g, L.b)) / R * ss(.4 * R, .06 * R, length(lo)));
 }
 // every galaxy in the list as seen along rd: marched when near, its disc as a surface further off, a smudge when tiny
 fn galaxies(rd: vec3f, px: f32) -> vec3f {
@@ -1005,7 +1007,7 @@ fn bhole(rd: vec3f, P: vec3f, rs: f32, nn: vec3f, E: ptr<function, vec3f>) -> ve
         let tk = pow(3. / rc, .75) * pow(bo, .33);
         let col = mix(mix(vec3f(.9, .22, .05), vec3f(1., .62, .3), sat(tk * 1.2)), vec3f(.85, .9, 1.), ss(.9, 1.6, tk));
         let a = pr * (.3 + .7 * ss(.3, .7, n1)) * (.45 + 1.1 * n2 * n2);
-        *E += col * (a * tk * tk * bo * 7.) * T; T *= 1. - sat(a * .9);
+        *E += col * (a * tk * tk * bo * 4.5) * T; T *= 1. - sat(a * .9);
       }
     }
     pd = d1; x = xn;
@@ -1037,10 +1039,11 @@ fn webSky(rd: vec3f) -> vec3f {
     let d = f * f;
     // in the knots, the clusters of galaxies: the hot gas that fills the space between them, a broad violet haze
     let hg = ss(.45, .95, f);
-    L += (mix(vec3f(.5, .6, 1.), vec3f(1., .78, .55), ss(.45, .85, f)) * d + vec3f(.55, .4, 1.15) * hg * hg * 4.) * dt / (1. + t * .02);
+    L += (mix(vec3f(.5, .6, 1.), vec3f(1., .78, .55), ss(.45, .85, f)) * d + vec3f(.55, .4, 1.15) * hg * hg * 1.5) * dt / (1. + t * .06);
     t += dt;
   }
-  return L * .02;
+  // (kept faint: threads one reads against the dark, not a veil over it; what piles up along a ray is pressed down)
+  let W = L * .03; return W / (1. + 5. * max(W.r, max(W.g, W.b)));
 }
 fn ringA(r: f32) -> f32 { return ss(1.32, 1.38, r) * ss(2.4, 2.3, r) * (.3 + .7 * (.5 + .5 * sin(r * 43.)) * (.55 + .45 * sin(r * 13. + 1.))) * (1. - .85 * ss(.035, .0, abs(r - 1.86))); }
 // sv: how much shows of the bright stars, of the dense faint field and of the nebula

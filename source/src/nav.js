@@ -538,16 +538,38 @@ const MKP = new Float64Array(120 * 3), MKE = []; let nMK = 0;
 function buildMarks() {
   nMK = 0; MKE.length = 0; const seen = {};
   for (const e of LOG) {
-    let x, y, z; const k = e.k;
+    let x, y, z, cell = null; const k = e.k;
     if (k[0] === 4 || k[0] === 6) { galaxyOf(k[1], k[2], k[3], GG); if (!GG[4]) continue; x = GG[0]; y = GG[1]; z = GG[2]; }
     else if (k[0] === 5) { nebOf(k[1], k[2], k[3], NBS); if (NBS[4] < 0) continue; x = NBS[0]; y = NBS[1]; z = NBS[2]; }
-    else { const c = (k[0] === 2 ? k[1] + ',' + k[2] + ',' + k[3] : e.s).split(',').map(Number); starOf(c[0], c[1], c[2], STB, 0); if (STB[3]) { x = STB[0] / SYS; y = STB[1] / SYS; z = STB[2] / SYS; } else { x = c[0]; y = c[1]; z = c[2]; } }
+    else { const c = (k[0] === 2 ? k[1] + ',' + k[2] + ',' + k[3] : e.s).split(',').map(Number); cell = c; starOf(c[0], c[1], c[2], STB, 0); if (STB[3]) { x = STB[0] / SYS; y = STB[1] / SYS; z = STB[2] / SYS; } else { x = c[0]; y = c[1]; z = c[2]; } }
     if (!(x === x)) continue;
     // (several in one system: one sign, the newest named and the rest counted)
     const key = x + ',' + y + ',' + z; if (key in seen) { MKE[seen[key]].more++; continue; }
-    seen[key] = nMK; MKP[nMK * 3] = x; MKP[nMK * 3 + 1] = y; MKP[nMK * 3 + 2] = z; MKE.push({ e, more: 0 }); nMK++;
+    seen[key] = nMK; MKP[nMK * 3] = x; MKP[nMK * 3 + 1] = y; MKP[nMK * 3 + 2] = z; MKE.push({ e, more: 0, cell }); nMK++;
   }
 }
+// The worlds of the system in star cell (ix, iy, iz), for the map: name, palette, radius, ring, orbit, tilt, where on
+// the orbit, moons. By the same rules as fillSystem (space.js), which cannot be asked without making that system the
+// camera's: a change there to how many planets there are, their orbits or the order of the bodies belongs here too.
+function sysOf(ix, iy, iz) {
+  const L = [];
+  if (!ix && !iy && !iz) {
+    const d = (x, y, z) => hypot(x - HSUN[0], y - HSUN[1], z - HSUN[2]), w = (k, pal, R, ring, orr, inc, ph, moon) => L.push({ n: k === 1 ? 'Home' : nameOf(0, 0, 0, 20 + k), pal, R, ring, orr, inc, ph, moon });
+    w(5, 4, 5000, 0, 3.4e5, 0.05, 1, 0); w(6, 2, 14000, 0, 1.6e6, 0.08, 4, 0); w(7, 3, 22000, 1, 2.8e6, -0.06, 2.2, 0);
+    w(1, 0, 8000, 0, d(0, -8000, 0), 0, 0.6, 0); w(2, 1, 2600, 1, d(16000, 26000, -14000), 0.02, 0.75, 2);
+    return L.sort((a, b) => a.orr - b.orr);
+  }
+  starOf(ix, iy, iz, STB, 0); if (!STB[3]) return L;
+  const h = (k) => hash3(ix, iy, iz, k), ty = STB[5]; let k = ty === 1 || ty === 4 ? 2 : 1, orr = ty === 2 ? 5e5 : ty === 4 ? 5.5e5 : ty === 1 ? 2.2e5 : 1.6e5;
+  for (let p = 0, np = 2 + (h(8) * 3.99 | 0); p < np && k < 14; p++) {
+    orr *= 1.5 + h(10 + p);
+    const moon = h(110 + p) < 0.5 ? 1 : 0;
+    L.push({ n: nameOf(ix, iy, iz, 20 + k), pal: ty === 4 || (ty === 2 && !p) ? 4 : 1 + (h(60 + p) * 4.99 | 0), R: 3000 + 21000 * h(20 + p) * h(30 + p), ring: h(50 + p) < 0.28 ? 1 : 0, orr, inc: (h(100 + p) - 0.5) * 0.3, ph: h(90 + p) * TAU, moon });
+    k += 1 + moon;
+  }
+  return L;
+}
+let selSys = null;
 // what is picked (of kind m, number s): PO the origin its list counts from, PA where it is from there
 function pickAt(m, s) {
   if (m === 0) { PO[0] = mcx; PO[1] = mcy; PO[2] = mcz; PA[0] = MS[s * 5]; PA[1] = MS[s * 5 + 1]; PA[2] = MS[s * 5 + 2]; }
@@ -674,21 +696,22 @@ function drawMap(a) {
     const px = PJ[0], py = PJ[1], s = 5 * dpr; if (px < -50 || py < -50 || px > W2 + 50 || py > H2 + 50) continue;
     X2.globalAlpha = a; X2.fillStyle = '#06030f'; X2.strokeStyle = '#7dffd0'; X2.lineWidth = 1.5 * dpr;
     X2.beginPath(); X2.moveTo(px, py - s); X2.lineTo(px + s, py); X2.lineTo(px, py + s); X2.lineTo(px - s, py); X2.closePath(); X2.fill(); X2.stroke();
-    const dd = hypot(px - W2 / 2, py - H2 / 2); if (dd < 46 * dpr && dd * 0.5 < bd) { bd = dd * 0.5; bs = j; bm = 5; }
+    const dd = hypot(px - W2 / 2, py - H2 / 2); if (dd < bd + 8 * dpr) { bd = max(dd - 8 * dpr, 0); bs = j; bm = 5; }
     const t = MKE[j].e.n + (MKE[j].more ? ' +' + MKE[j].more : ''), w = X2.measureText(t).width / 2 + 4 * dpr, ly = py + s + 13 * dpr;
     let free = !(sel === j && selM === 5) && LB.length < 42 && ly > 70 * dpr && ly < H2 - 70 * dpr; for (let q = 0; q < LB.length && free; q += 3) if (abs(LB[q] - px) < LB[q + 2] + w && abs(LB[q + 1] - ly) < 14 * dpr) free = false;
     if (free) { LB.push(px, ly, w); X2.fillStyle = '#7dffd0'; X2.globalAlpha = a * 0.85; X2.fillText(t, px, ly); }
   }
   // what is picked, in words (worked out again only when it changes)
   if (bs !== sel || bm !== selM) {
-    sel = bs; selM = bm; selTxt = '';
+    sel = bs; selM = bm; selTxt = ''; selSys = null;
     if (sel >= 0) {
       pickAt(selM, sel); const far = pickFar();
-      if (selM === 0) { const c = sel * 3, x = MC[c], y = MC[c + 1], z = MC[c + 2], here0 = x === sysX && y === sysY && z === sysZ; selTxt = (x || y || z ? nameOf(x, y, z, 9) : 'The home sun') + ', ' + KIND[MS[sel * 5 + 4]] + (here0 ? ' · this system' : ' · ' + far + ' · click to travel'); }
+      if (selM === 0) { const c = sel * 3, x = MC[c], y = MC[c + 1], z = MC[c + 2], here0 = x === sysX && y === sysY && z === sysZ; selSys = sysOf(x, y, z); selSys.here = here0; selTxt = (x || y || z ? nameOf(x, y, z, 9) : 'The home sun') + ', ' + KIND[MS[sel * 5 + 4]] + (here0 ? ' · this system' : ' · ' + far + ' · click to travel'); }
       if (selM === 1) selTxt = regionOf(round(PO[0] + PA[0]), round(PO[1] + PA[1]), round(PO[2] + PA[2])) + ' of ' + mgName + ' · ' + far + ' · click to travel';
       if (selM === 2) { const q = sel * 6, c = sel * 3; selTxt = galName(WC[c], WC[c + 1], WC[c + 2]).replace(/^t/, 'T') + ', ' + GKIND[WG[q + 4]] + ' · ' + far + ' · click to travel'; }
       if (selM === 4) { const q = sel * 6, c = sel * 3; selTxt = nebName(MNC[c], MNC[c + 1], MNC[c + 2], MNB[q + 4]).replace(/^./, (x) => x.toUpperCase()) + ' · ' + far + ' · click to travel'; }
       if (selM === 3) selTxt = (GWP[sel * 4 + 3] > 0.75 ? 'A supercluster' : 'A thread of galaxies') + ' · ' + far + ' · click to travel';
+      if (selM === 5 && MKE[sel].cell) { const c = MKE[sel].cell; selSys = sysOf(c[0], c[1], c[2]); selSys.here = c[0] === sysX && c[1] === sysY && c[2] === sysZ; }
       if (selM === 5) selTxt = '◆ ' + MKE[sel].e.n + (MKE[sel].more ? ' (and ' + MKE[sel].more + ' more in the logbook)' : '') + ' · ' + far + ' · click to go back there';
     }
   }
@@ -699,8 +722,34 @@ function drawMap(a) {
   if (sel >= 0) {
     pickAt(selM, sel); mo(PO[0], PO[1], PO[2]); const ok = mproj(PA[0], PA[1], PA[2]);
     if (ok) {
-      const s = 10 * dpr, ex = PJ[0] - W2 / 2, ey = PJ[1] - H2 / 2, el = hypot(ex, ey); X2.strokeStyle = '#ffe6a8'; X2.strokeRect(PJ[0] - s, PJ[1] - s, 2 * s, 2 * s);
-      { const w = min(X2.measureText(selTxt).width, W2 - 24 * dpr) / 2 + 8 * dpr, lx = clamp(PJ[0], w, W2 - w), ly = PJ[1] - s - 6 * dpr < 84 * dpr ? PJ[1] + s + 16 * dpr : PJ[1] - s - 6 * dpr; X2.fillStyle = '#04020c'; X2.globalAlpha = a * 0.75; X2.fillRect(lx - w, ly - 13 * dpr, 2 * w, 18 * dpr); X2.globalAlpha = a; X2.fillStyle = selM === 5 ? '#7dffd0' : '#f6efff'; X2.fillText(selTxt, lx, ly, W2 - 24 * dpr); X2.fillStyle = '#f6efff'; }
+      const s = 10 * dpr, ex = PJ[0] - W2 / 2, ey = PJ[1] - H2 / 2, el = hypot(ex, ey); 
+      // A star that is picked shows its system: the orbits of its worlds round it, each world a dot in its colour where
+      // it is on its orbit, and their names beside. A system is far too small to see at the scale of the stars, so it is
+      // drawn enlarged (the outermost orbit some 80 px out) until the map has come near enough to show it as it is.
+      let lift = 0;
+      if (selSys && selSys.length && !(selSys.here && aSys > 0.5)) {
+        const px = PJ[0], py = PJ[1], out = selSys[selSys.length - 1].orr / SYS, real = ovH * 0.9 / PJ[2], big = 80 * dpr / out, k = max(real, big), ro = out * k;
+        if (real < big) { lift = ro + 4 * dpr; X2.globalAlpha = a * 0.72; X2.fillStyle = '#04020c'; X2.beginPath(); X2.arc(px, py, ro + 8 * dpr, 0, TAU); X2.fill(); X2.globalAlpha = a * 0.25; X2.lineWidth = dpr; X2.strokeStyle = '#ffe6a8'; X2.stroke(); }
+        X2.lineWidth = dpr;
+        for (const w of selSys) {
+          const r = w.orr / SYS * k; X2.globalAlpha = a * 0.75; X2.strokeStyle = X2.fillStyle = PCOL[w.pal]; X2.beginPath(); let wx = 0, wy = 0;
+          for (let j = 0; j <= 72; j++) {
+            const t = w.ph + j / 72 * TAU, x = cos(t), z = sin(t), z1 = ms * x + mc * z, sx = px + (ms * z - mc * x) * r, sy = py - (mcp2 * w.inc * z - msp * z1) * r;
+            if (j) X2.lineTo(sx, sy); else { X2.moveTo(sx, sy); wx = sx; wy = sy; }
+          }
+          X2.stroke(); X2.globalAlpha = a; const rr = clamp(1.6 + w.R / 4500, 2.4, 6.5) * dpr; X2.beginPath(); X2.arc(wx, wy, rr, 0, TAU); X2.fill();
+          if (w.ring) { X2.beginPath(); X2.ellipse(wx, wy, rr * 2, rr * 0.7, -0.4, 0, TAU); X2.stroke(); }
+        }
+        // (the names: beside the system, on the side that has room; the label of the pick stays above)
+        X2.font = `${11 * dpr}px ui-monospace,Consolas,monospace`;
+        const T = selSys.map((w) => w.n + ' · ' + WORLD[w.pal] + (w.ring ? ' · ringed' : '') + (w.moon ? w.moon > 1 ? ' · ' + w.moon + ' moons' : ' · a moon' : '')), tw = T.reduce((m, t) => max(m, X2.measureText(t).width), 0) + 22 * dpr, lh = 15 * dpr;
+        const rx = min(ro, 0.3 * W2) + 16 * dpr, bx = px + rx + tw < W2 - 8 * dpr ? px + rx : max(px - rx - tw, 8 * dpr), by = clamp(py - T.length * lh / 2, 92 * dpr, H2 - 84 * dpr - T.length * lh);
+        X2.globalAlpha = a * 0.75; X2.fillStyle = '#04020c'; X2.fillRect(bx - 6 * dpr, by - 4 * dpr, tw + 6 * dpr, T.length * lh + 6 * dpr); X2.textAlign = 'start';
+        for (let j = 0; j < T.length; j++) { X2.globalAlpha = a; X2.fillStyle = PCOL[selSys[j].pal]; X2.beginPath(); X2.arc(bx + 3 * dpr, by + j * lh + 6 * dpr, 3 * dpr, 0, TAU); X2.fill(); X2.fillStyle = '#f6efff'; X2.globalAlpha = a * 0.9; X2.fillText(T[j], bx + 12 * dpr, by + j * lh + 10 * dpr); }
+        X2.textAlign = 'center'; X2.font = `${12 * dpr}px ui-monospace,Consolas,monospace`; X2.strokeStyle = '#ffe6a8'; X2.fillStyle = '#f6efff'; X2.lineWidth = 1.5 * dpr; X2.globalAlpha = a;
+      }
+      X2.strokeStyle = '#ffe6a8'; X2.strokeRect(PJ[0] - s, PJ[1] - s, 2 * s, 2 * s);
+      { const w = min(X2.measureText(selTxt).width, W2 - 24 * dpr) / 2 + 8 * dpr, lx = clamp(PJ[0], w, W2 - w), ly = PJ[1] - s - 6 * dpr - lift < 84 * dpr ? PJ[1] + s + 16 * dpr + lift : PJ[1] - s - 6 * dpr - lift; X2.fillStyle = '#04020c'; X2.globalAlpha = a * 0.75; X2.fillRect(lx - w, ly - 13 * dpr, 2 * w, 18 * dpr); X2.globalAlpha = a; X2.fillStyle = selM === 5 ? '#7dffd0' : '#f6efff'; X2.fillText(selTxt, lx, ly, W2 - 24 * dpr); X2.fillStyle = '#f6efff'; }
       if (el > 22 * dpr) { X2.globalAlpha = a * 0.3; X2.beginPath(); X2.moveTo(W2 / 2 + ex / el * 8 * dpr, H2 / 2 + ey / el * 8 * dpr); X2.lineTo(PJ[0] - ex / el * s, PJ[1] - ey / el * s); X2.stroke(); X2.globalAlpha = a; }
     }
   }
@@ -731,7 +780,15 @@ function openMap() {
   mapOn = true; release(); if (mapK < 0.05) { lD = Math.log(0.05); { const cp = cos(F[PIT]); toU(cp * sin(F[YAW]), sin(F[PIT]), -cp * cos(F[YAW])); myaw = atan2(DIRU[0], DIRU[2]); mpit = clamp(Math.asin(clamp(DIRU[1], -1, 1)), -1.55, 1.55); } for (let j = 0; j < 6; j++) MPV[j] = MCM[j % 3]; } mapZ = 30; sel = -1;
   const x = MPV[3], y = MPV[4], z = MPV[5]; buildStars(x, y, z); mgKey = '?'; buildGal(x, y, z); buildWeb(x, y, z); buildNeb(x, y, z); gwOn = 0; buildMarks();
 }
-function closeMap() { mapOn = false; mapW = mapS = mapA = mapDk = mapUp = mapDn = mapF = 0; }
+// Closing it leaves the camera looking the way the map looked (the direction in space, turned into the camera's own
+// frame: on a planet that frame is the ground's)
+function closeMap() {
+  if (!mapOn) return;
+  mapOn = false; mapW = mapS = mapA = mapDk = mapUp = mapDn = mapF = 0;
+  here(); const dx = sin(myaw) * cos(mpit), dy = sin(mpit), dz = cos(myaw) * cos(mpit);
+  const lx = MR[0] * dx + MR[3] * dy + MR[6] * dz, ly = MR[1] * dx + MR[4] * dy + MR[7] * dz, lz = MR[2] * dx + MR[5] * dy + MR[8] * dz;
+  F[YAW] = atan2(lx, -lz); F[PIT] = clamp(Math.asin(clamp(ly, -1, 1)), -1.55, 1.55);
+}
 function mapGo() {
   if (sel < 0) return;
   pickAt(selM, sel); const gx = PO[0] + PA[0], gy = PO[1] + PA[1], gz = PO[2] + PA[2];
