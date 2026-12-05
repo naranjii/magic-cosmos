@@ -11,7 +11,9 @@ Magic Cosmos is built on [Abyssal Garden](https://github.com/Noniv/abyssal-garde
 
 ## Try it
 
-1. Open [`index.html`](index.html) in **Chrome** or **Edge** on a desktop computer.
+**[Play it in your browser](https://naranjii.github.io/magic-cosmos/)**, or run it from your own disk:
+
+1. Download [`index.html`](index.html) and open it in **Chrome** or **Edge** on a desktop computer.
 2. Wait while the world is built, then press **Dive in**.
 3. Swim around, then hold `E` to rise. Keep holding it.
 
