@@ -573,7 +573,7 @@ function mapFeed(dt) {
   if ((mwT -= dt) < 0) {
     mwT = 0.4;
     if (hypot(x - MCM[0], y - MCM[1], z - MCM[2]) < 0.02 * mD + 0.3) mapWhere = mapYou;
-    else mapWhere = 'the map is ' + (mgKey && nGP && hypot(x - MG[0], y - MG[1], z - MG[2]) < 1.2 * MG[3] ? `over ${regionOf(round(x), round(y), round(z))} of ${mgName}` : 'between the galaxies') + ' · ' + howFar(hypot(x - MCM[0], y - MCM[1], z - MCM[2]) * SYS) + ' from you';
+    else mapWhere = 'the map is ' + (mgKey && nGP && hypot(x - MG[0], y - MG[1], z - MG[2]) < 1.2 * MG[3] && !/between/.test(regionOf(round(x), round(y), round(z))) ? `over ${regionOf(round(x), round(y), round(z))} of ${mgName}` : 'between the galaxies') + ' · ' + howFar(hypot(x - MCM[0], y - MCM[1], z - MCM[2]) * SYS) + ' from you';
   }
 }
 let mc = 1, ms = 0, mcp2 = 1, msp = 0;
@@ -716,7 +716,7 @@ function drawMap(a) {
   X2.globalAlpha = a * 0.7; X2.strokeStyle = '#f6efff'; X2.lineWidth = dpr; X2.beginPath(); X2.moveTo(24 * dpr, H2 - 52 * dpr); X2.lineTo(24 * dpr + bw, H2 - 52 * dpr); X2.moveTo(24 * dpr, H2 - 56 * dpr); X2.lineTo(24 * dpr, H2 - 48 * dpr); X2.moveTo(24 * dpr + bw, H2 - 56 * dpr); X2.lineTo(24 * dpr + bw, H2 - 48 * dpr); X2.stroke();
   X2.textAlign = 'start'; X2.fillText(nice < 1 ? (nice * 63241 | 0).toLocaleString('en') + ' times the sun\'s distance' : howFar(nice * 1e7), 24 * dpr, H2 - 62 * dpr); X2.textAlign = 'center';
   X2.globalAlpha = a * 0.75; X2.fillText(mapWhere, W2 / 2, 56 * dpr, W2 - 24 * dpr);
-  X2.globalAlpha = a * 0.7; X2.fillText('mouse turns · wheel zooms · W A S D Q E move the map (Shift: faster) · N closes', W2 / 2, H2 - 40 * dpr, W2 - 24 * dpr);
+  X2.globalAlpha = a * 0.7; X2.fillText('mouse looks about · W A S D fly where you look, Q E down and up (Shift: faster) · wheel zooms · N closes', W2 / 2, H2 - 40 * dpr, W2 - 24 * dpr);
   X2.fillText('C brings the map to what is picked, R back to you · click or Enter travels there', W2 / 2, H2 - 22 * dpr, W2 - 24 * dpr);
   X2.textAlign = 'start';
 }
@@ -727,7 +727,7 @@ function openMap() {
   const wB = webB(round(cx / GW), round(cy / GW), round(cz / GW)), onW = wB < 0.02 ? 'at the edge of a great void' : wB < 0.3 ? 'on a wall of galaxies' : wB < 0.75 ? 'on a thread of the cosmic web' : 'in a supercluster';
   mapWhere = mapYou = (glIn > 0.01 && G ? `you are in ${regionOf(cx, cy, cz)} of ${galName(G[13], G[14], G[15])}, ${GKIND[G[4]] === 'elliptical' ? 'an' : 'a'} ${GKIND[G[4]]} galaxy` : 'you are between the galaxies') + ', ' + onW;
   // (the map opens on where it was left if it had not yet closed all the way, else on the camera)
-  mapOn = true; release(); if (mapK < 0.05) { lD = Math.log(0.05); myaw = F[YAW]; mpit = 0.45; for (let j = 0; j < 6; j++) MPV[j] = MCM[j % 3]; } mapZ = 30; sel = -1;
+  mapOn = true; release(); if (mapK < 0.05) { lD = Math.log(0.05); myaw = F[YAW]; mpit = -0.35; for (let j = 0; j < 6; j++) MPV[j] = MCM[j % 3]; } mapZ = 30; sel = -1;
   const x = MPV[3], y = MPV[4], z = MPV[5]; buildStars(x, y, z); mgKey = '?'; buildGal(x, y, z); buildWeb(x, y, z); buildNeb(x, y, z); gwOn = 0; buildMarks();
 }
 function closeMap() { mapOn = false; mapW = mapS = mapA = mapDk = mapUp = mapDn = mapF = 0; }
@@ -769,15 +769,22 @@ function navPre(dt) {
   // the map opens and closes smoothly, drawing back from the view and closing in on it again
   mapK += ((mapOn ? 1 : 0) - mapK) * (1 - Math.exp(-dt * 3.5)); if (!mapOn && mapK < 0.003) mapK = 0;
   if (mapOn || mapK > 0) {
-    // The view can be brought right over the top and under the bottom, so anything can be lined up with the middle;
-    // the last stretch before each pole turns stiffer, as a stop that gives.
-    const lim = 1.5608, stiff = abs(mpit) > 1.3 && mdy * mpit > 0 ? 0.3 + 0.7 * (lim - abs(mpit)) / (lim - 1.3) : 1;
-    myaw += mdx * 0.004; mpit = clamp(mpit + mdy * 0.004 * stiff, -lim, lim); mdx = mdy = 0;
-    // the middle moves across the picture at a speed set by the scale: about the picture's width in a second
+    // The map is flown like the camera is: the mouse looks about from where the eye is (the middle of the map, the
+    // ring, is what the eye looks at, a way ahead set by the scale), and W A S D fly where it looks, Q E down and up.
+    // The last stretch before straight up or down turns stiffer, as a stop that gives.
+    const lim = 1.5608, stiff = abs(mpit) > 1.3 && -mdy * mpit > 0 ? 0.3 + 0.7 * (lim - abs(mpit)) / (lim - 1.3) : 1;
+    let dx = sin(myaw) * cos(mpit), dy = sin(mpit), dz = cos(myaw) * cos(mpit);
     if (mapOn) {
-      const sp = mD * (mapF ? 3 : 1) * dt, fw = mapW - mapS, rt = mapDk - mapA, c = cos(myaw), s = sin(myaw);
-      MPV[3] += (s * fw + c * rt) * sp; MPV[4] += (mapUp - mapDn) * sp; MPV[5] += (c * fw - s * rt) * sp;
+      myaw += mdx * 0.0028; mpit = clamp(mpit - mdy * 0.0028 * stiff, -lim, lim);
+      const ex = sin(myaw) * cos(mpit), ey = sin(mpit), ez = cos(myaw) * cos(mpit);
+      // (the eye stays where it is: the middle swings round it)
+      for (let j = 0; j < 6; j += 3) { MPV[j] += (ex - dx) * mD; MPV[j + 1] += (ey - dy) * mD; MPV[j + 2] += (ez - dz) * mD; }
+      dx = ex; dy = ey; dz = ez;
+      // it flies at a speed set by the scale: about the picture's width in a second
+      const sp = mD * (mapF ? 3 : 1) * dt, fw = mapW - mapS, rt = mapDk - mapA;
+      MPV[3] += (dx * fw + cos(myaw) * rt) * sp; MPV[4] += (dy * fw + mapUp - mapDn) * sp; MPV[5] += (dz * fw - sin(myaw) * rt) * sp;
     }
+    mdx = mdy = 0;
     const kv = 1 - Math.exp(-dt * 6); for (let j = 0; j < 3; j++) MPV[j] += (MPV[j + 3] - MPV[j]) * kv;
     if (mapOn) mapFeed(dt);
     lD += ((mapOn ? Math.log(mapZ) : Math.log(0.04)) - lD) * (1 - Math.exp(-dt * 2.6)); mD = Math.exp(lD);
