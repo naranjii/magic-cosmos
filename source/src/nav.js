@@ -691,7 +691,8 @@ function navPre(dt) {
   // hardly at all, the crossing to another galaxy fully. It comes on with the speed and eases off on arrival. With it
   // the view shakes, a few pixels at most (the canvas itself is nudged; off in the menu). The close-up narrows the view.
   const kk = 1 - Math.exp(-dt * 5), far = pow(clamp((Math.log10(apD0 + 1) - 2.3) / 11, 0.03, 1), 0.8);
-  apBlur += ((AP[0] ? 0.92 * far * clamp((Math.log10(apS + 1) - 1.5) / 2.5, 0, 1) * clamp(apD / apD0 * 8, 0, 1) : 0) - apBlur) * kk;
+  apBlur += ((AP[0] ? 0.92 * far * clamp((Math.log10(apS + 1) - 1.5) / 2.5, 0, 1) * (apD0 > 0 ? clamp(apD / apD0 * 8, 0, 1) : 0) : 0) - apBlur) * kk;
+  if (!(apBlur >= 0)) apBlur = 0; // (never let a bad number through: it would reach the view itself)
   const sh = shakeOn && !mapOn ? apBlur * apBlur * 9 : 0;
   if (sh > 0.05) { const t = performance.now() / 1000; canvas.style.translate = ((sin(t * 31) + sin(t * 47.3)) * sh * 0.5).toFixed(2) + 'px ' + ((sin(t * 37.7) + sin(t * 53.1)) * sh * 0.5).toFixed(2) + 'px'; canvas.style.scale = (1.004 + sh * 0.004).toFixed(4); shk = true; }
   else if (shk) { canvas.style.translate = canvas.style.scale = ''; shk = false; }
