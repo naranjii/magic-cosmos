@@ -579,7 +579,7 @@ function mapFeed(dt) {
 let mc = 1, ms = 0, mcp2 = 1, msp = 0;
 function mproj(x, y, z) {
   x += MOX; y += MOY; z += MOZ;
-  const x1 = mc * x - ms * z, z1 = ms * x + mc * z, y1 = mcp2 * y - msp * z1, z2 = msp * y + mcp2 * z1, dep = mD + z2;
+  const x1 = ms * z - mc * x, z1 = ms * x + mc * z, y1 = mcp2 * y - msp * z1, z2 = msp * y + mcp2 * z1, dep = mD + z2;
   if (dep < mD * 0.04) return false;
   const f = ovH * 0.9 / dep; PJ[0] = ovW * 0.5 + x1 * f; PJ[1] = ovH * 0.5 - y1 * f; PJ[2] = dep;
   return true;
@@ -726,8 +726,9 @@ function openMap() {
   const cx = round(MCM[0]), cy = round(MCM[1]), cz = round(MCM[2]), G = nGL ? GL : null;
   const wB = webB(round(cx / GW), round(cy / GW), round(cz / GW)), onW = wB < 0.02 ? 'at the edge of a great void' : wB < 0.3 ? 'on a wall of galaxies' : wB < 0.75 ? 'on a thread of the cosmic web' : 'in a supercluster';
   mapWhere = mapYou = (glIn > 0.01 && G ? `you are in ${regionOf(cx, cy, cz)} of ${galName(G[13], G[14], G[15])}, ${GKIND[G[4]] === 'elliptical' ? 'an' : 'a'} ${GKIND[G[4]]} galaxy` : 'you are between the galaxies') + ', ' + onW;
-  // (the map opens on where it was left if it had not yet closed all the way, else on the camera)
-  mapOn = true; release(); if (mapK < 0.05) { lD = Math.log(0.05); myaw = F[YAW]; mpit = -0.35; for (let j = 0; j < 6; j++) MPV[j] = MCM[j % 3]; } mapZ = 30; sel = -1;
+  // (the map opens on where it was left if it had not yet closed all the way, else on the camera, looking the way
+  // the camera looks in space and the same way round, so what is ahead in the view is ahead on the map)
+  mapOn = true; release(); if (mapK < 0.05) { lD = Math.log(0.05); { const cp = cos(F[PIT]); toU(cp * sin(F[YAW]), sin(F[PIT]), -cp * cos(F[YAW])); myaw = atan2(DIRU[0], DIRU[2]); mpit = clamp(Math.asin(clamp(DIRU[1], -1, 1)), -1.55, 1.55); } for (let j = 0; j < 6; j++) MPV[j] = MCM[j % 3]; } mapZ = 30; sel = -1;
   const x = MPV[3], y = MPV[4], z = MPV[5]; buildStars(x, y, z); mgKey = '?'; buildGal(x, y, z); buildWeb(x, y, z); buildNeb(x, y, z); gwOn = 0; buildMarks();
 }
 function closeMap() { mapOn = false; mapW = mapS = mapA = mapDk = mapUp = mapDn = mapF = 0; }
@@ -775,14 +776,14 @@ function navPre(dt) {
     const lim = 1.5608, stiff = abs(mpit) > 1.3 && -mdy * mpit > 0 ? 0.3 + 0.7 * (lim - abs(mpit)) / (lim - 1.3) : 1;
     let dx = sin(myaw) * cos(mpit), dy = sin(mpit), dz = cos(myaw) * cos(mpit);
     if (mapOn) {
-      myaw += mdx * 0.0028; mpit = clamp(mpit - mdy * 0.0028 * stiff, -lim, lim);
+      myaw -= mdx * 0.0028; mpit = clamp(mpit - mdy * 0.0028 * stiff, -lim, lim);
       const ex = sin(myaw) * cos(mpit), ey = sin(mpit), ez = cos(myaw) * cos(mpit);
       // (the eye stays where it is: the middle swings round it)
       for (let j = 0; j < 6; j += 3) { MPV[j] += (ex - dx) * mD; MPV[j + 1] += (ey - dy) * mD; MPV[j + 2] += (ez - dz) * mD; }
       dx = ex; dy = ey; dz = ez;
       // it flies at a speed set by the scale: about the picture's width in a second
       const sp = mD * (mapF ? 3 : 1) * dt, fw = mapW - mapS, rt = mapDk - mapA;
-      MPV[3] += (dx * fw + cos(myaw) * rt) * sp; MPV[4] += (dy * fw + mapUp - mapDn) * sp; MPV[5] += (dz * fw - sin(myaw) * rt) * sp;
+      MPV[3] += (dx * fw - cos(myaw) * rt) * sp; MPV[4] += (dy * fw + mapUp - mapDn) * sp; MPV[5] += (dz * fw + sin(myaw) * rt) * sp;
     }
     mdx = mdy = 0;
     const kv = 1 - Math.exp(-dt * 6); for (let j = 0; j < 3; j++) MPV[j] += (MPV[j + 3] - MPV[j]) * kv;
