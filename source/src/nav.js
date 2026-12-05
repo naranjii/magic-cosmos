@@ -31,7 +31,7 @@ canvas.addEventListener('mousedown', (e) => {
 addEventListener('mouseup', (e) => { if (e.button === 0) mB = 0; else if (e.button === 2) mZ = zLock; });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('wheel', (e) => {
-  if (mapOn) mapZ = clamp(mapZ * Math.exp(e.deltaY * 0.0015), 0.02, 6e7);
+  if (mapOn) mapZ = clamp(mapZ * Math.exp(e.deltaY * 0.0015), 0.004, 6e7);
   else if (!menu) { THR = clamp(THR * Math.exp(-e.deltaY * 0.0012), 1 / 64, 64); toast('Speed × ' + (THR < 1 ? THR.toFixed(2) : THR.toFixed(1)) + (THR > 1.02 || THR < 0.98 ? ' · Z or Ctrl creeps' : '')); }
 }, { passive: true });
 $('v').addEventListener('click', (e) => {
@@ -59,7 +59,7 @@ function navKey(e, v) {
     if (v && c === 'KeyN') { closeMap(); return true; }
     return false;
   }
-  if (v && AP[0] && /^Key[WASDQE]$/.test(c)) AP[0] = 0; // steering takes over again
+  if (v && AP[0] && /^Key[WASDQE]$/.test(c)) { AP[0] = 0; apLand = 0; } // steering takes over again
   if (!v || e.repeat) return false;
   if (c === 'KeyL') { lbOn = !lbOn; lbSel = 0; logShow(); return true; }
   if (c === 'KeyK') { logMark('m', 'Mark ' + (LOG.reduce((a, e) => max(a, e.c === 'm' ? parseInt(e.n.slice(5)) : 0), 0) + 1)); toast('◆ Marked in the logbook: ' + LOG[0].n); return true; }
@@ -88,6 +88,7 @@ function navKey(e, v) {
 
 // ---------------------------------------------------------------- fast travel
 function travel() {
+  apLand = 0;
   if (AP[0]) { AP[0] = 0; return; }
   here();
   if (PH[0] && PH[3] > 40 && bound >= 0) { AP[0] = 3; AP[1] = PH[1]; AP[2] = PH[2]; apName = phName; apB = bound; }
@@ -140,7 +141,10 @@ function pilot(dt) {
   }
   apD = d; if (!apD0 || d > apD0) apD0 = max(d, 1);
   const l = hypot(lx, ly, lz) || 1; lx /= l; ly /= l; lz /= l;
-  if (d < arr) { const nx = logArrive(k); AP[0] = 0; const s = k === 3 || k === 1 ? apS * 0.05 : 0; F[VX] = lx * s; F[VY] = ly * s; F[VZ] = lz * s; if (nx) logGo(nx); return false; }
+  if (d < arr) { const nx = logArrive(k); AP[0] = 0; const s = k === 3 || k === 1 ? apS * 0.05 : 0; F[VX] = lx * s; F[VY] = ly * s; F[VZ] = lz * s; if (nx) { const l = apLand; logGo(nx); apLand = l; }
+    // (sent from the map to a world: on from here down to its ground)
+    else if (apLand && k === 1) { apLand = 0; const ty = bound >= 0 ? BODY[bound * 16 + 4] : 0; if (ty === 2 || ty === 3) { AP[0] = 3; AP[1] = F[CX]; AP[2] = F[CZ]; apName = 'the ground of ' + apName; apB = bound; apS = 0; apD0 = 0; } }
+    return false; }
   // (out in free space, on the way to a star or a galaxy, nothing holds it back but the distance left)
   const vt = bound < 0 && k > 1 ? d * 1.8 : min(d * 1.8, max(F[NEARB], 30) * 9);
   apS = vt > apS ? apS + (vt - apS) * (1 - Math.exp(-dt * 1.5)) : vt;
@@ -188,6 +192,7 @@ function logArrive(k) {
   return null;
 }
 function logGo(e) {
+  apLand = 0;
   AP.set(e.k); apName = e.n; apSys = e.s; apB = e.b; apS = 0; apD0 = 0;
   if ((e.k[0] === 1 || e.k[0] === 3) && sysKey() !== e.s) { const c = e.s.split(',').map(Number); AP[0] = 2; AP[1] = c[0]; AP[2] = c[1]; AP[3] = c[2]; lbNext = e; }
   else if (e.k[0] === 3 && bound !== e.b) { AP[0] = 1; AP[1] = e.b; lbNext = null; }
@@ -489,16 +494,26 @@ function buildGal(cx, cy, cz) {
 // million light-years; built a slice a frame while the map is open so that opening it never stalls, and begun again
 // when the middle has gone a quarter of the way to its edge. Colour by field: faint violet walls, pink threads, gold
 // knots. From web cell (gwA, gwB, gwC).
-const GWN = 22000, GWP = new Float32Array(GWN * 4), GWR = 200;
-let nGW = 0, gwJ = 0, gwA = 0, gwB = 0, gwC = 0, gwOn = 0;
+const GWN = 22000, GWR = 200; let GWP = new Float32Array(GWN * 4), GWQ = new Float32Array(GWN * 4);
+let nGW = 0, gwJ = 0, gwA = 0, gwB = 0, gwC = 0, gwOn = 0, gwBusy = 0, nGQ = 0, gqA = 0, gqB = 0, gqC = 0;
 function buildGreat(budget, cx, cy, cz) {
   const a0 = round(cx / GW), b0 = round(cy / GW), c0 = round(cz / GW);
-  if (!gwOn || max(abs(a0 - gwA), abs(b0 - gwB), abs(c0 - gwC)) > 50) { gwOn = 1; nGW = 0; gwJ = 0; gwA = a0; gwB = b0; gwC = c0; if (selM === 3) sel = -2; }
-  for (let n = 0; n < budget && gwJ < 360000 && nGW < GWN; n++, gwJ++) {
+  // (the first ball of a map is shown as it grows; every later one is built out of sight round where the middle is
+  // going and takes the place of the old one whole, so the web never empties and fills again before the eye)
+  if (!gwOn) { gwOn = 1; gwBusy = 1; nGW = 0; nGQ = 0; gwJ = 0; gwA = gqA = a0; gwB = gqB = b0; gwC = gqC = c0; }
+  else if (!gwBusy && max(abs(a0 - gwA), abs(b0 - gwB), abs(c0 - gwC)) > 30) { gwBusy = 2; nGQ = 0; gwJ = 0; gqA = a0; gqB = b0; gqC = c0; }
+  if (!gwBusy) return;
+  const B = gwBusy === 1 ? GWP : GWQ;
+  for (let n = 0; n < budget && gwJ < 360000 && nGQ < GWN; n++, gwJ++) {
     const a = (lhash(gwJ, 1, 1 << 30, 611) - 0.5) * 2 * GWR, b = (lhash(gwJ, 2, 1 << 30, 612) - 0.5) * 2 * GWR, c = (lhash(gwJ, 3, 1 << 30, 613) - 0.5) * 2 * GWR;
     if (a * a + b * b + c * c > GWR * GWR) continue;
-    const f = webB(gwA + a, gwB + b, gwC + c); if (lhash(gwJ, 4, 1 << 30, 614) > f * 1.4) continue;
-    const q = nGW * 4; GWP[q] = a * GW; GWP[q + 1] = b * GW; GWP[q + 2] = c * GW; GWP[q + 3] = f; nGW++;
+    const f = webB(gqA + a, gqB + b, gqC + c); if (lhash(gwJ, 4, 1 << 30, 614) > f * 1.4) continue;
+    const q = nGQ * 4; B[q] = a * GW; B[q + 1] = b * GW; B[q + 2] = c * GW; B[q + 3] = f; nGQ++;
+  }
+  if (gwBusy === 1) nGW = nGQ;
+  if (gwJ >= 360000 || nGQ >= GWN) {
+    if (gwBusy === 2) { const t = GWP; GWP = GWQ; GWQ = t; nGW = nGQ; gwA = gqA; gwB = gqB; gwC = gqC; if (selM === 3) sel = -2; }
+    gwBusy = 0;
   }
 }
 // the nebulae within twelve nebula cells (some 3,000 light-years each way), from nebula cell (ni, nj, nk)
@@ -558,7 +573,7 @@ function buildMarks() {
 function sysOf(ix, iy, iz) {
   const L = [];
   if (!ix && !iy && !iz) {
-    const d = (x, y, z) => hypot(x - HSUN[0], y - HSUN[1], z - HSUN[2]), w = (k, pal, R, ring, orr, inc, ph, moon) => L.push({ n: k === 1 ? 'Home' : nameOf(0, 0, 0, 20 + k), pal, R, ring, orr, inc, ph, moon });
+    const d = (x, y, z) => hypot(x - HSUN[0], y - HSUN[1], z - HSUN[2]), w = (k, pal, R, ring, orr, inc, ph, moon) => L.push({ n: k === 1 ? 'Home' : nameOf(0, 0, 0, 20 + k), k, pal, R, ring, orr, inc, ph, moon });
     w(5, 4, 5000, 0, 3.4e5, 0.05, 1, 0); w(6, 2, 14000, 0, 1.6e6, 0.08, 4, 0); w(7, 3, 22000, 1, 2.8e6, -0.06, 2.2, 0);
     w(1, 0, 8000, 0, d(0, -8000, 0), 0, 0.6, 0); w(2, 1, 2600, 1, d(16000, 26000, -14000), 0.02, 0.75, 2);
     return L.sort((a, b) => a.orr - b.orr);
@@ -568,12 +583,12 @@ function sysOf(ix, iy, iz) {
   for (let p = 0, np = 2 + (h(8) * 3.99 | 0); p < np && k < 14; p++) {
     orr *= 1.5 + h(10 + p);
     const moon = h(110 + p) < 0.5 ? 1 : 0;
-    L.push({ n: nameOf(ix, iy, iz, 20 + k), pal: ty === 4 || (ty === 2 && !p) ? 4 : 1 + (h(60 + p) * 4.99 | 0), R: 3000 + 21000 * h(20 + p) * h(30 + p), ring: h(50 + p) < 0.28 ? 1 : 0, orr, inc: (h(100 + p) - 0.5) * 0.3, ph: h(90 + p) * TAU, moon });
+    L.push({ n: nameOf(ix, iy, iz, 20 + k), k, pal: ty === 4 || (ty === 2 && !p) ? 4 : 1 + (h(60 + p) * 4.99 | 0), R: 3000 + 21000 * h(20 + p) * h(30 + p), ring: h(50 + p) < 0.28 ? 1 : 0, orr, inc: (h(100 + p) - 0.5) * 0.3, ph: h(90 + p) * TAU, moon });
     k += 1 + moon;
   }
   return L;
 }
-let nsKey = '', nsSys = null, nsN = '', nbR = 0, nbX = 0, nbY = 0;
+let nsKey = '', nsSys = null, nsN = '', nbR = 0, nbX = 0, nbY = 0, apLand = 0; const NSP = new Float64Array(3);
 // what is picked (of kind m, number s): PO the origin its list counts from, PA where it is from there
 function pickAt(m, s) {
   if (m === 0) { PO[0] = mcx; PO[1] = mcy; PO[2] = mcz; PA[0] = MS[s * 5]; PA[1] = MS[s * 5 + 1]; PA[2] = MS[s * 5 + 2]; }
@@ -581,6 +596,7 @@ function pickAt(m, s) {
   else if (m === 2) { PO[0] = wa * GW; PO[1] = wb * GW; PO[2] = wc * GW; PA[0] = WG[s * 6]; PA[1] = WG[s * 6 + 1]; PA[2] = WG[s * 6 + 2]; }
   else if (m === 3) { PO[0] = gwA * GW; PO[1] = gwB * GW; PO[2] = gwC * GW; PA[0] = GWP[s * 4]; PA[1] = GWP[s * 4 + 1]; PA[2] = GWP[s * 4 + 2]; }
   else if (m === 4) { PO[0] = ni * NBC; PO[1] = nj * NBC; PO[2] = nk * NBC; PA[0] = MNB[s * 6]; PA[1] = MNB[s * 6 + 1]; PA[2] = MNB[s * 6 + 2]; }
+  else if (m === 6) { const w = nsSys[s], r = w.orr / SYS; PO[0] = NSP[0]; PO[1] = NSP[1]; PO[2] = NSP[2]; PA[0] = cos(w.ph) * r; PA[1] = w.inc * sin(w.ph) * r; PA[2] = sin(w.ph) * r; }
   else { PO[0] = PO[1] = PO[2] = 0; PA[0] = MKP[s * 3]; PA[1] = MKP[s * 3 + 1]; PA[2] = MKP[s * 3 + 2]; }
 }
 // how far from the camera what pickAt found is, in words
@@ -590,11 +606,14 @@ const pickFar = () => howFar(hypot(PO[0] + PA[0] - MCM[0], PO[1] + PA[1] - MCM[1
 let mwT = 0;
 function mapFeed(dt) {
   const x = MPV[0], y = MPV[1], z = MPV[2];
-  buildGreat(mD > 2e5 ? 6000 : 1500, x, y, z);
-  if (mD < 380 && max(abs(x - mcx), abs(y - mcy), abs(z - mcz)) > 3) { buildStars(x, y, z); if (selM === 0) sel = -2; }
-  else if (mD > 3 && mD < 4e4 && max(abs(x / NBC - ni - 0.5), abs(y / NBC - nj - 0.5), abs(z / NBC - nk - 0.5)) > 3.5) { buildNeb(x, y, z); if (selM === 4) sel = -2; }
+  buildGreat(mD > 2e6 ? 14000 : mD > 2e5 ? 6000 : 1500, MPV[3], MPV[4], MPV[5]);
+  // (each list is kept close round the middle: worked out again after one cell's move, and drawn fading out toward
+  // its rim, so that what is known moves along with the middle as a soft ball of light and nothing springs up or drops
+  // out at an edge)
+  if (mD < 380 && max(abs(x - mcx), abs(y - mcy), abs(z - mcz)) > 1) { buildStars(x, y, z); if (selM === 0) sel = -2; }
+  else if (mD > 3 && mD < 4e4 && max(abs(x / NBC - ni - 0.5), abs(y / NBC - nj - 0.5), abs(z / NBC - nk - 0.5)) > 1.5) { buildNeb(x, y, z); if (selM === 4) sel = -2; }
   else if (mD < 9e5 && hypot(x - mgx, y - mgy, z - mgz) > 1500) { if (buildGal(x, y, z) && selM === 1) sel = -2; }
-  else if (mD < 2.4e7 && max(abs(x / GW - wa), abs(y / GW - wb), abs(z / GW - wc)) > 2.5) { buildWeb(x, y, z); if (selM === 2) sel = -2; }
+  else if (mD < 2.4e7 && max(abs(x / GW - wa), abs(y / GW - wb), abs(z / GW - wc)) > 1) { buildWeb(x, y, z); if (selM === 2) sel = -2; }
   // where the map's middle is, in words
   if ((mwT -= dt) < 0) {
     mwT = 0.4;
@@ -610,7 +629,7 @@ function mproj(x, y, z) {
   const f = ovH * 0.9 / dep; PJ[0] = ovW * 0.5 + x1 * f; PJ[1] = ovH * 0.5 - y1 * f; PJ[2] = dep;
   return true;
 }
-const LEVELS = ['SYSTEM', 'STARS AROUND', 'GALAXY', 'GALAXIES AROUND', 'COSMIC WEB'], GCOL = ['#ffd9a0', '#b4ceff', '#ff8fcf', '#8f9ccf'], WCOL = ['#ffd9a0', '#a9c8ff', '#ffb0d8'];
+const LEVELS = ['WORLDS', 'SYSTEM', 'STARS AROUND', 'GALAXY', 'GALAXIES AROUND', 'COSMIC WEB'], GCOL = ['#ffd9a0', '#b4ceff', '#ff8fcf', '#8f9ccf'], WCOL = ['#ffd9a0', '#a9c8ff', '#ffb0d8'];
 function drawMap(a) {
   const dpr = devicePixelRatio || 1, W2 = ovW, H2 = ovH;
   X2.shadowBlur = 0; X2.globalAlpha = a * 0.92; X2.fillStyle = '#04020c'; X2.fillRect(0, 0, W2, H2);
@@ -626,18 +645,19 @@ function drawMap(a) {
   // A system is far too small to see at the scale of the stars, so it is shown enlarged in a bubble (the outermost
   // orbit some 80 px out, the names beside) until the map is close enough to show it as it is, each name by its world.
   // Only this one, never what is merely looked at: to read another system, take the map to its star.
-  const aB = a * (1 - sst(5, 12, mD)); nbR = 0;
+  const aB = a * (1 - sst(5, 12, mD)); nbR = 0; let nsJ = -1; // (nsJ: the star whose system is shown as it is: then only it and its worlds are picked, not what lies far behind)
   if (aB > 0.01) {
     let bj = -1, bq = 0.6 * 0.6;
     for (let j = 0; j < nMS; j++) { const q = j * 5, x = mcx + MS[q] - MPV[0], y = mcy + MS[q + 1] - MPV[1], z = mcz + MS[q + 2] - MPV[2], d = x * x + y * y + z * z; if (d < bq) { bq = d; bj = j; } }
     mo(mcx, mcy, mcz);
     if (bj >= 0 && mproj(MS[bj * 5], MS[bj * 5 + 1], MS[bj * 5 + 2])) {
       const cx = MC[bj * 3], cy = MC[bj * 3 + 1], cz = MC[bj * 3 + 2], key = cx + ',' + cy + ',' + cz;
-      if (key !== nsKey) { nsKey = key; nsSys = sysOf(cx, cy, cz); nsN = (cx || cy || cz ? nameOf(cx, cy, cz, 9) : 'The home sun') + ', ' + KIND[MS[bj * 5 + 4]]; }
+      NSP[0] = mcx + MS[bj * 5]; NSP[1] = mcy + MS[bj * 5 + 1]; NSP[2] = mcz + MS[bj * 5 + 2];
+      if (key !== nsKey) { if (selM === 6) sel = -2; nsKey = key; nsSys = sysOf(cx, cy, cz); nsN = (cx || cy || cz ? nameOf(cx, cy, cz, 9) : 'The home sun') + ', ' + KIND[MS[bj * 5 + 4]]; }
       const px = PJ[0], py = PJ[1], out = nsSys.length ? nsSys[nsSys.length - 1].orr / SYS : 1e-3, real = ovH * 0.9 / PJ[2], big = 80 * dpr / out, bub = real < big, k = max(real, big), ro = out * k;
       const T = nsSys.map((w) => w.n + ' · ' + WORLD[w.pal] + (w.ring ? ' · ringed' : '') + (w.moon ? w.moon > 1 ? ' · ' + w.moon + ' moons' : ' · a moon' : ''));
       X2.font = `${11 * dpr}px ui-monospace,Consolas,monospace`; X2.lineWidth = dpr;
-      if (bub) { nbR = ro + 8 * dpr; nbX = px; nbY = py; }
+      if (bub) { nbR = ro + 8 * dpr; nbX = px; nbY = py; } else if (aB > 0.5) nsJ = bj;
       if (bub) { X2.globalAlpha = aB * 0.72; X2.fillStyle = '#04020c'; X2.beginPath(); X2.arc(px, py, ro + 8 * dpr, 0, TAU); X2.fill(); X2.globalAlpha = aB * 0.25; X2.strokeStyle = '#ffe6a8'; X2.stroke(); }
       // (the label of what is picked sits just above the middle: the names keep clear of it)
       const LB = [W2 / 2 - 340 * dpr, H2 / 2 - 16 * dpr, 680 * dpr];
@@ -649,6 +669,8 @@ function drawMap(a) {
         }
         X2.stroke(); X2.globalAlpha = aB; const rr = clamp(1.6 + w.R / 4500, 2.4, 6.5) * dpr; X2.beginPath(); X2.arc(wx, wy, rr, 0, TAU); X2.fill();
         if (w.ring) { X2.beginPath(); X2.ellipse(wx, wy, rr * 2, rr * 0.7, -0.4, 0, TAU); X2.stroke(); }
+        // (as it is, a world can be picked: travel goes to it and down to its ground)
+        if (!bub) { const dd = hypot(wx - W2 / 2, wy - H2 / 2); if (dd * 0.6 < bd && aB > 0.5) { bd = dd * 0.6; bs = n; bm = 6; } }
         if (!bub) {
           // (as it is: each name by its world, where it does not run over another)
           const tw = X2.measureText(T[n]).width, lx = wx + rr + 6 * dpr, ly = wy + 4 * dpr; X2.textAlign = 'start';
@@ -676,16 +698,17 @@ function drawMap(a) {
     X2.globalAlpha = aWeb * 0.16; X2.strokeStyle = '#b9a2ff'; X2.lineWidth = dpr; X2.beginPath();
     for (let l = 0; l < nWL; l++) {
       const i = WL[l * 2] * 6, j = WL[l * 2 + 1] * 6;
-      if (!mproj(WG[i], WG[i + 1], WG[i + 2])) continue; const x0 = PJ[0], y0 = PJ[1];
+      if (hypot(WG[i] + MOX, WG[i + 1] + MOY, WG[i + 2] + MOZ) > 7.5 * GW || !mproj(WG[i], WG[i + 1], WG[i + 2])) continue; const x0 = PJ[0], y0 = PJ[1];
       if (!mproj(WG[j], WG[j + 1], WG[j + 2])) continue; X2.moveTo(x0, y0); X2.lineTo(PJ[0], PJ[1]);
     }
     X2.stroke();
     for (let i = 0; i < nWG; i++) {
       const q = i * 6; if (!mproj(WG[q], WG[q + 1], WG[q + 2])) continue;
       const s = max(1.2 * dpr, WG[q + 3] * ovH * 0.9 / PJ[2] * 0.6); if (s > ovH * 0.45) continue; // (the one the eye is inside of)
-      X2.globalAlpha = aWeb * min(1, 0.35 + 3e5 / PJ[2]) * (1 - sst(0.2, 0.45, s / ovH)); X2.fillStyle = WCOL[WG[q + 5] | 0];
+      const rim = 1 - sst(6, 9, hypot(WG[q] + MOX, WG[q + 1] + MOY, WG[q + 2] + MOZ) / GW); if (rim < 0.02) continue;
+      X2.globalAlpha = aWeb * rim * min(1, 0.35 + 3e5 / PJ[2]) * (1 - sst(0.2, 0.45, s / ovH)); X2.fillStyle = WCOL[WG[q + 5] | 0];
       if (s < 3 * dpr) X2.fillRect(PJ[0] - s / 2, PJ[1] - s / 2, s, s); else { X2.beginPath(); X2.ellipse(PJ[0], PJ[1], s, s * (WG[q + 4] === 2 ? 0.75 : 0.4), myaw + i, 0, TAU); X2.fill(); }
-      if (mode === 2) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2); if (dd < bd) { bd = dd; bs = i; bm = 2; } }
+      if (mode === 2 && rim > 0.3) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2); if (dd < bd) { bd = dd; bs = i; bm = 2; } }
     }
   }
   // the great web: walls, threads and knots
@@ -693,9 +716,10 @@ function drawMap(a) {
     const ps = 1.4 * dpr; X2.globalCompositeOperation = 'lighter'; mo(gwA * GW, gwB * GW, gwC * GW);
     for (let j = 0; j < nGW; j++) {
       const q = j * 4; if (!mproj(GWP[q], GWP[q + 1], GWP[q + 2])) continue;
-      const f = GWP[q + 3]; X2.globalAlpha = aGW * min(1, 0.1 + 0.7 * f) * clamp(1.6 - 0.6 * PJ[2] / mD, 0.25, 1); X2.fillStyle = f > 0.75 ? '#ffd9a0' : f > 0.45 ? '#ff9fd6' : '#9c86ff';
+      const f = GWP[q + 3], rim = 1 - sst(95, 168, hypot(GWP[q] + MOX, GWP[q + 1] + MOY, GWP[q + 2] + MOZ) / GW); if (rim < 0.02) continue;
+      X2.globalAlpha = aGW * rim * min(1, 0.1 + 0.7 * f) * clamp(1.6 - 0.6 * PJ[2] / mD, 0.25, 1); X2.fillStyle = f > 0.75 ? '#ffd9a0' : f > 0.45 ? '#ff9fd6' : '#9c86ff';
       X2.fillRect(PJ[0], PJ[1], ps, ps);
-      if (mode === 3 && f > 0.3) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2); if (dd < bd) { bd = dd; bs = j; bm = 3; } }
+      if (mode === 3 && f > 0.3 && rim > 0.3) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2); if (dd < bd) { bd = dd; bs = j; bm = 3; } }
     }
     X2.globalCompositeOperation = 'source-over';
   }
@@ -714,9 +738,10 @@ function drawMap(a) {
     for (let j = 0; j < nMN; j++) {
       const q = j * 6; if (!mproj(MNB[q], MNB[q + 1], MNB[q + 2])) continue;
       // (a faint disc with a rim: many lie one over another, and the stars in and behind them must stay readable)
-      const s = max(2.2 * dpr, MNB[q + 3] * ovH * 0.9 / PJ[2]), big = sst(5 * dpr, 30 * dpr, s); X2.globalAlpha = aNb * (MNB[q + 4] === 3 ? 0.35 : 0.5) * (1 - 0.72 * big); X2.fillStyle = X2.strokeStyle = NCOL[MNB[q + 4]];
-      X2.beginPath(); X2.arc(PJ[0], PJ[1], s, 0, TAU); X2.fill(); if (big > 0.05) { X2.globalAlpha = aNb * 0.5 * big; X2.lineWidth = dpr; X2.stroke(); }
-      if (mode < 2 && aNb > 0.3) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2) - min(s, 30 * dpr); if (dd < bd) { bd = max(dd, 0); bs = j; bm = 4; } }
+      const rim = 1 - sst(7, 10, hypot(MNB[q] + MOX, MNB[q + 1] + MOY, MNB[q + 2] + MOZ) / NBC); if (rim < 0.02) continue;
+      const s = max(2.2 * dpr, MNB[q + 3] * ovH * 0.9 / PJ[2]), big = sst(5 * dpr, 30 * dpr, s); X2.globalAlpha = aNb * rim * (MNB[q + 4] === 3 ? 0.35 : 0.5) * (1 - 0.72 * big); X2.fillStyle = X2.strokeStyle = NCOL[MNB[q + 4]];
+      X2.beginPath(); X2.arc(PJ[0], PJ[1], s, 0, TAU); X2.fill(); if (big > 0.05) { X2.globalAlpha = aNb * rim * 0.5 * big; X2.lineWidth = dpr; X2.stroke(); }
+      if (mode < 2 && aNb > 0.3 && rim > 0.3 && nsJ < 0) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2) - min(s, 30 * dpr); if (dd < bd) { bd = max(dd, 0); bs = j; bm = 4; } }
     }
     X2.globalCompositeOperation = 'source-over';
   }
@@ -724,9 +749,11 @@ function drawMap(a) {
   mo(mcx, mcy, mcz);
   if (aSt > 0.01) for (let j = 0; j < nMS; j++) {
     const q = j * 5; if (!mproj(MS[q], MS[q + 1], MS[q + 2])) continue;
-    const s = max(1.2, min(5, 9 / PJ[2])) * dpr; X2.globalAlpha = aSt * min(1, 14 / PJ[2] + 0.35); X2.fillStyle = SCOL[MS[q + 3] | 0] || '#fff';
+    // (the real stars are brightest round the middle, and thin out into the galaxy's own light at the rim of what is known)
+    const rim = 1 - sst(5, 8, hypot(MS[q] + MOX, MS[q + 1] + MOY, MS[q + 2] + MOZ)); if (rim < 0.02) continue;
+    const s = max(1.2, min(5, 9 / PJ[2])) * dpr * (0.75 + 0.25 * rim); X2.globalAlpha = aSt * rim * min(1, 14 / PJ[2] + 0.35); X2.fillStyle = SCOL[MS[q + 3] | 0] || '#fff';
     X2.fillRect(PJ[0] - s / 2, PJ[1] - s / 2, s, s);
-    if (mode === 0) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2); if (dd < bd && aSt > 0.4) { bd = dd; bs = j; bm = 0; } }
+    if (mode === 0) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2); if (dd < bd && aSt > 0.4 && rim > 0.3 && (nsJ < 0 || j === nsJ)) { bd = dd; bs = j; bm = 0; } }
   }
   // the places of the logbook, at every scale: a diamond each, and a name where there is room for it. One near the
   // ring is picked before anything else
@@ -737,7 +764,8 @@ function drawMap(a) {
     const px = PJ[0], py = PJ[1], s = 5 * dpr; if (px < -50 || py < -50 || px > W2 + 50 || py > H2 + 50) continue;
     X2.globalAlpha = a; X2.fillStyle = '#06030f'; X2.strokeStyle = '#7dffd0'; X2.lineWidth = 1.5 * dpr;
     X2.beginPath(); X2.moveTo(px, py - s); X2.lineTo(px + s, py); X2.lineTo(px, py + s); X2.lineTo(px - s, py); X2.closePath(); X2.fill(); X2.stroke();
-    const dd = hypot(px - W2 / 2, py - H2 / 2); if (dd < bd + 8 * dpr) { bd = max(dd - 8 * dpr, 0); bs = j; bm = 5; }
+    const dd = hypot(px - W2 / 2, py - H2 / 2); // (with a system shown as it is, only the marks in it: one far behind it is not what the middle is on)
+    if (dd < bd + 8 * dpr && (nsJ < 0 || (MKE[j].cell && MKE[j].cell.join(',') === nsKey))) { bd = max(dd - 8 * dpr, 0); bs = j; bm = 5; }
     const t = MKE[j].e.n + (MKE[j].more ? ' +' + MKE[j].more : ''), w = X2.measureText(t).width / 2 + 4 * dpr, ly = py + s + 13 * dpr;
     let free = !(sel === j && selM === 5) && LB.length < 42 && ly > 70 * dpr && ly < H2 - 70 * dpr; for (let q = 0; q < LB.length && free; q += 3) if (abs(LB[q] - px) < LB[q + 2] + w && abs(LB[q + 1] - ly) < 14 * dpr) free = false;
     if (free) { LB.push(px, ly, w); X2.fillStyle = '#7dffd0'; X2.globalAlpha = a * 0.85; X2.fillText(t, px, ly); }
@@ -752,6 +780,7 @@ function drawMap(a) {
       if (selM === 2) { const q = sel * 6, c = sel * 3; selTxt = galName(WC[c], WC[c + 1], WC[c + 2]).replace(/^t/, 'T') + ', ' + GKIND[WG[q + 4]] + ' · ' + far + ' · click to travel'; }
       if (selM === 4) { const q = sel * 6, c = sel * 3; selTxt = nebName(MNC[c], MNC[c + 1], MNC[c + 2], MNB[q + 4]).replace(/^./, (x) => x.toUpperCase()) + ' · ' + far + ' · click to travel'; }
       if (selM === 3) selTxt = (GWP[sel * 4 + 3] > 0.75 ? 'A supercluster' : 'A thread of galaxies') + ' · ' + far + ' · click to travel';
+      if (selM === 6) { const w = nsSys[sel]; selTxt = w.n + ', ' + WORLD[w.pal] + ' of ' + nsN.split(',')[0] + ' · ' + far + ' · click to travel there and land'; }
       if (selM === 5) selTxt = '◆ ' + MKE[sel].e.n + (MKE[sel].more ? ' (and ' + MKE[sel].more + ' more in the logbook)' : '') + ' · ' + far + ' · click to go back there';
     }
   }
@@ -773,8 +802,8 @@ function drawMap(a) {
   if (hypot(MPV[0] - MCM[0], MPV[1] - MCM[1], MPV[2] - MCM[2]) > 0.02 * mD && mproj(MCM[0], MCM[1], MCM[2])) {
     { const s = 5 * dpr; X2.strokeStyle = '#9fe8ff'; X2.fillStyle = '#9fe8ff'; X2.beginPath(); X2.moveTo(PJ[0], PJ[1] - s); X2.lineTo(PJ[0] + s, PJ[1]); X2.lineTo(PJ[0], PJ[1] + s); X2.lineTo(PJ[0] - s, PJ[1]); X2.closePath(); X2.stroke(); X2.fillText('you', PJ[0], PJ[1] + s + 14 * dpr); X2.fillStyle = '#f6efff'; }
   }
-  const lv = mD < 1.5 ? 0 : mD < 450 ? 1 : mD < 1.5e5 ? 2 : mD < 4e6 ? 3 : 4;
-  for (let k = 0; k < 5; k++) { X2.globalAlpha = a * (k === lv ? 1 : 0.35); X2.fillText(LEVELS[k], W2 / 2 + (k - 2) * min(150 * dpr, W2 / 5.3), 34 * dpr, W2 / 5.5); }
+  const lv = mD < 0.12 ? 0 : mD < 1.5 ? 1 : mD < 450 ? 2 : mD < 1.5e5 ? 3 : mD < 4e6 ? 4 : 5;
+  for (let k = 0; k < 6; k++) { X2.globalAlpha = a * (k === lv ? 1 : 0.35); X2.fillText(LEVELS[k], W2 / 2 + (k - 2.5) * min(140 * dpr, W2 / 6.3), 34 * dpr, W2 / 6.6); }
   // a scale bar: a round number of light-years about 120 px long at the depth of the middle of the map
   const u = 120 * dpr * mD / (ovH * 0.9) * SYS / 1e7, p10 = Math.pow(10, floor(Math.log10(u))), nice = u / p10 < 2 ? p10 : u / p10 < 5 ? 2 * p10 : 5 * p10, bw = nice / u * 120 * dpr;
   X2.globalAlpha = a * 0.7; X2.strokeStyle = '#f6efff'; X2.lineWidth = dpr; X2.beginPath(); X2.moveTo(24 * dpr, H2 - 52 * dpr); X2.lineTo(24 * dpr + bw, H2 - 52 * dpr); X2.moveTo(24 * dpr, H2 - 56 * dpr); X2.lineTo(24 * dpr, H2 - 48 * dpr); X2.moveTo(24 * dpr + bw, H2 - 56 * dpr); X2.lineTo(24 * dpr + bw, H2 - 48 * dpr); X2.stroke();
@@ -808,6 +837,9 @@ function mapGo() {
   if (sel < 0) return;
   pickAt(selM, sel); const gx = PO[0] + PA[0], gy = PO[1] + PA[1], gz = PO[2] + PA[2];
   if (selM === 5) { logGo(MKE[sel].e); closeMap(); return; }
+  // a world: to its star first if that is another system (as the logbook goes back to a place), then to the world,
+  // then down to its ground
+  if (selM === 6) { const w = nsSys[sel]; logGo({ n: w.n, k: [1, w.k, 0, 0], s: nsKey, b: w.k }); apLand = 1; closeMap(); return; }
   if (selM === 4) { const c = sel * 3; AP[0] = 5; AP[1] = MNC[c]; AP[2] = MNC[c + 1]; AP[3] = MNC[c + 2]; }
   else if (selM === 0) { const c = sel * 3; AP[0] = 2; AP[1] = MC[c]; AP[2] = MC[c + 1]; AP[3] = MC[c + 2]; }
   else if (selM === 1) {
