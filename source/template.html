@@ -32,6 +32,8 @@ body:not(.g) canvas { filter: blur(1vmax) brightness(.5); transform: scale(1.06)
 #m {
   position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: min(2.2em, 6vmin);
   padding: 1em 1em 4.5em; text-align: center; background: radial-gradient(#0a061800 30%, #0a0618cc);
+  /* the whole menu is about 48 lines high and 31 wide: in a window too small for that it is made smaller to fit */
+  font-size: min(1em, 100dvh / 48, 100vw / 31);
   transition: opacity .5s, visibility .5s;
 }
 .g #m, .m #l, .l #g { opacity: 0; visibility: hidden; }
@@ -41,7 +43,7 @@ h1 {
   -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 .06em .2em #000c);
 }
 p { margin: 0; }
-#a { display: grid; width: 27em; max-width: 100%; }
+#a { display: grid; width: 29em; max-width: 100%; }
 #a > * { grid-area: 1/1; transition: opacity .8s, visibility .8s; }
 #s, #w, #q, #sk, #k, #h { font-size: .8em; letter-spacing: .12em; text-transform: uppercase; }
 #w { margin-top: 1.2em; color: #d6b8ff; text-wrap: balance; }
@@ -90,9 +92,9 @@ svg { width: 1.5em; height: 1.5em; fill: currentColor; }
 #q .on, #sk .on { background: linear-gradient(#ffe6a8, #ffb84d); box-shadow: inset 0 -.2em #0003; color: #1a0d33; pointer-events: none; }
 
 /* list of controls: two groups, key caps right-aligned against their labels */
-#k { display: flex; justify-content: center; gap: 2em; text-align: left; }
-#k p { display: grid; grid-template-columns: auto auto; align-content: start; align-items: center; gap: .55em .9em; }
-#k p + p { padding-left: 2em; border-left: 2px solid #d6b8ff40; }
+#k { display: flex; justify-content: center; gap: 1.6em; text-align: left; }
+#k p { display: grid; grid-template-columns: auto auto; align-content: start; align-items: center; gap: .55em .9em; white-space: nowrap; }
+#k p + p { padding-left: 1.6em; border-left: 2px solid #d6b8ff40; }
 #k i { display: flex; justify-self: end; align-items: center; gap: .25em; font-style: normal; }
 #k b {
   min-width: 1.1em; padding: .2em .5em; border-radius: .35em; background: #f6efff;
@@ -190,9 +192,13 @@ body:not(.g) #t { display: none; }
           <i><b>W</b><b>A</b><b>S</b><b>D</b></i>Swim / fly
           <i><b>Q</b><b>E</b></i>Down / up
           <i><b>Shift</b></i>Faster
+          <i><b>Z</b></i>Creep
+          <i><b>Wheel</b></i>Slower / faster
           <i><b>Left</b></i>Sprint
           <i><b>Right</b></i>Close-up
-          <i><b>T</b></i>Travel to what is ahead
+          <i><b>C</b></i>Hold close-up
+          <i><b>T</b></i>Travel ahead
+          <i><b>G</b></i>To the ground
           <i><b>1</b>–<b>0</b></i>Viewpoints
         </p>
         <p>
@@ -200,16 +206,13 @@ body:not(.g) #t { display: none; }
           <i><b>M</b></i>Mute
           <i><b>H</b></i>Stats
           <i><b>I</b></i>Survey
+          <i><b>F</b></i>Scan ahead
           <i><b>O</b></i>Orbits
           <i><b>N</b></i>Far map
           <i><b>L</b></i>Logbook
-          <i><b>K</b></i>Mark this place
-          <i><b>F</b></i>Scan what is ahead
+          <i><b>K</b></i>Mark place
+          <i><b>P</b></i>Hide writing
           <i><b>X</b></i>Full stop
-          <i><b>G</b></i>Down to the ground
-          <i><b>C</b></i>Hold the close-up
-          <i><b>P</b></i>Hide the writing
-          <i><b>Wheel</b></i>Slower / faster
         </p>
       </div>
       <p id=h>Hold to move forward · slide to steer · second finger to go faster</p>
