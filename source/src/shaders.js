@@ -873,9 +873,9 @@ fn galMarch(lo: vec3f, ld: vec3f, R: f32, ty: f32, tint: i32, C: vec4f, jit: f32
     L += galC(q, R, ty, tint, C) * galD(q, R, ty, C) * T * dt;
     if (ty < 1.5) { T *= exp(-galDust(q, R, C) * dt); }
   }
-  // (from inside the bulge, as beside the black hole, the light along a ray through the heart is pressed down: a glow
-  // round the hole, not a white-out)
-  return L / (1. + 6. * max(L.r, max(L.g, L.b)) / R * ss(.4 * R, .06 * R, length(lo)));
+  // (the nearer the heart of the galaxy the camera is, the more the light along a ray through the heart is pressed
+  // down: from a system deep in the bulge, or beside the black hole, a glow and not a white-out)
+  return L / (1. + 14. * max(L.r, max(L.g, L.b)) / R * ss(.6 * R, .1 * R, length(lo)));
 }
 // every galaxy in the list as seen along rd: marched when near, its disc as a surface further off, a smudge when tiny
 fn galaxies(rd: vec3f, px: f32) -> vec3f {
@@ -1059,16 +1059,22 @@ fn space(rd0: vec3f, full: bool, sv: vec3f) -> vec3f {
       let A = g.gx[i * 3]; if (length(A.xyz) < 3. * A.w) { let l = bhole(rd0, A.xyz, .004 * A.w / 2.6, g.gx[i * 3 + 1].xyz, &E); rd = l.xyz; Tb = l.w; }
     }
   }
-  var c = textureSampleLevel(tN, sC, rd, 0.).rgb * sv.z * inG;
+  // The eye adapts: near a sun the sky behind everything (the field of stars, the nebula's glow, the web) sinks well
+  // back, and comes up to full strength only out in the dark between the stars; the things in it (galaxies, the clouds
+  // of gas, a black hole's disc) sink back too, but less, so they can still be found. By how large the system's sun
+  // looks (always the first body).
+  let S0 = g.bd[0]; let glare = ss(.0002, .006, select(0., S0.w / max(length(S0.xyz), S0.w), g.bn.x > .5 && i32(g.bd[1].x) == 1));
+  let adB = mix(1., .4, glare); let adO = mix(1., .72, glare);
+  var c = textureSampleLevel(tN, sC, rd, 0.).rgb * sv.z * inG * adB;
   if (full) {
-    c += (stars(rd, 34., px) + stars(rd.zxy, 85., px) * .8) * sv.x * inG;
-    if (sv.y > .001) { c += stars(rd.yzx, 170., px) * sv.y * .22 * inG; }
-    c += galaxies(rd, px) * sv.x;
-    if (inG < .95) { c += webSky(rd) * (1. - inG) * g.wc.w * sv.x; }
+    c += (stars(rd, 34., px) + stars(rd.zxy, 85., px) * .8) * sv.x * inG * adB;
+    if (sv.y > .001) { c += stars(rd.yzx, 170., px) * sv.y * .22 * inG * adB; }
+    c += galaxies(rd, px) * sv.x * adO;
+    if (inG < .95) { c += webSky(rd) * (1. - inG) * g.wc.w * sv.x * adB; }
     let nN = i32(g.gn.w); let jit = fract(sin(dot(rd, vec3f(12.9898, 78.233, 37.719))) * 43758.5453);
-    for (var i = 0; i < nN; i++) { let nb = nebula(rd, i, jit); c = c * mix(1., nb.w, sv.x) + nb.rgb * sv.x; }
+    for (var i = 0; i < nN; i++) { let nb = nebula(rd, i, jit); c = c * mix(1., nb.w, sv.x) + nb.rgb * sv.x * adO; }
   }
-  return c * Tb + E * max(sv.x, .2);
+  return c * Tb + E * max(sv.x, .2) * adO;
 }
 // ---- the bodies: every sun, planet, moon and remnant near enough to matter, from the list in the uniforms
 // (g.bd, four vec4 each: place from the camera and radius; kind, seed, palette or colour, ring or beams; height of the

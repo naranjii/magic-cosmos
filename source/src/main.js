@@ -771,7 +771,9 @@ function frame(now) {
     let sa = 1 + F[CY] / 70; sa = sa < 1 ? 1 : sa > 6 ? 6 : sa;
     if (F[CY] > 1400) { sa = 6 * pow(nb / 1400, 1.3); if (sa < 3) sa = 3; }
     const sp = (ks || tN > 1 ? 26 : 7) * sa * (mB ? 4 : 1) * (THR || 1) * (kc ? 0.06 : 1), k = 1 - exp(-dt * 4.5), mf = tId >= 0 ? 0.7 : kf - kb, mr = kr - kl, mu = ku - kd, cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
-    let vx = F[VX] + ((sy * cp * mf + cw * mr) * sp - F[VX]) * k, vy = F[VY] + ((sin(pitch) * mf + mu) * sp - F[VY]) * k, vz = F[VZ] + ((-cw * cp * mf + sy * mr) * sp - F[VZ]) * k;
+    // (hover, J: forward is level whichever way the view is tilted, and only Q E go down and up)
+    const cm = hov ? 1 : cp, sm = hov ? 0 : sin(pitch);
+    let vx = F[VX] + ((sy * cm * mf + cw * mr) * sp - F[VX]) * k, vy = F[VY] + ((sm * mf + mu) * sp - F[VY]) * k, vz = F[VZ] + ((-cw * cm * mf + sy * mr) * sp - F[VZ]) * k;
     // fast travel steers instead of the keys (nav.js)
     if (pilot(dt)) { vx = F[VX]; vy = F[VY]; vz = F[VZ]; yaw = F[YAW]; pitch = F[PIT]; }
     let x, y, z, rad = 1e9;

@@ -13,6 +13,9 @@
 //   Z or Ctrl     held: creeps, a sixteenth of the speed, to come to rest at something
 // Runs after main.js (its top level runs once main.js has set everything up and before the first frame).
 var mB = 0, mZ = 0, THR = 1, zLock = 0;
+// Hover (J, kept in the browser): W A S D move level whichever way the view is tilted, and only Q E go down and up.
+// On the far map it also turns the map about its middle, as a thing held in the hand, instead of the eye looking about.
+var hov = (() => { try { return localStorage.cosmosHover === '1' ? 1 : 0; } catch { return 0; } })();
 const AP = new Float64Array(4), APS = new Float64Array(6), APS2 = new Float64Array(16), PJ = new Float64Array(3), PH = new Float64Array(4);
 let apS = 0, apB = -1, apSys = '', apName = '', apD = 0, apD0 = 0, apBlur = 0, shk = false, ovOn = false, ovA = 0, ovW = 1, ovH = 1, drew = false;
 const sst = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -42,6 +45,7 @@ const MPV = new Float64Array(6), MCM = new Float64Array(3);
 // keys for this file; true when the key is taken
 function navKey(e, v) {
   const c = e.code;
+  if (c === 'KeyJ') { if (v && !e.repeat) { hov ^= 1; keep('cosmosHover', hov); toast(hov ? 'Hover: W A S D move level, Q E down and up' + (mapOn ? ' · the mouse turns the map about its middle' : '') : 'Free flight: W goes where you look'); } return true; }
   if (mapOn) {
     // the map's middle is moved about like the camera is flown: W A S D across, Q E down and up, Shift faster
     if (c === 'KeyW') { mapW = v; return true; } if (c === 'KeyS') { mapS = v; return true; }
@@ -569,7 +573,7 @@ function sysOf(ix, iy, iz) {
   }
   return L;
 }
-let selSys = null;
+let nsKey = '', nsSys = null, nsN = '', nbR = 0, nbX = 0, nbY = 0;
 // what is picked (of kind m, number s): PO the origin its list counts from, PA where it is from there
 function pickAt(m, s) {
   if (m === 0) { PO[0] = mcx; PO[1] = mcy; PO[2] = mcz; PA[0] = MS[s * 5]; PA[1] = MS[s * 5 + 1]; PA[2] = MS[s * 5 + 2]; }
@@ -617,16 +621,53 @@ function drawMap(a) {
   const mode = mD < 450 ? 0 : mD < 6e4 ? 1 : mD < 4e6 ? 2 : 3;
   // the pick is whatever lies nearest the ring in the middle, from as far as 120 px: a thin line ties the two
   let bs = -1, bd = 120 * dpr, bm = mode;
-  // the system: its orbits, at the map's scale
-  if (aSys > 0.01) {
-    mo(scx / SYS, scy / SYS, scz / SYS);
-    X2.lineWidth = dpr; X2.globalAlpha = aSys * 0.7;
-    for (let k = 0, o = 0; k < nBody; k++, o += 16) {
-      if (BODY[o + 10] !== 0 && BODY[o + 10] !== -2) continue;
-      const r = BODY[o + 11] / SYS, ix = 0, iy = 0, iz = 0;
-      X2.strokeStyle = PCOL[BODY[o + 6]]; X2.beginPath(); let pen = false;
-      for (let j = 0; j <= 96; j++) { const t = j / 96 * TAU; if (mproj(ix + cos(t) * r, iy + BODY[o + 14] * sin(t) * r, iz + sin(t) * r)) { if (pen) X2.lineTo(PJ[0], PJ[1]); else X2.moveTo(PJ[0], PJ[1]); pen = true; } else pen = false; }
-      X2.stroke();
+  // The system the map's middle sits in (the star nearest it, within reach of the ring), once the map has drawn near
+  // it: the orbits of its worlds, each world a dot in its colour where it is on its orbit, and their names and kinds.
+  // A system is far too small to see at the scale of the stars, so it is shown enlarged in a bubble (the outermost
+  // orbit some 80 px out, the names beside) until the map is close enough to show it as it is, each name by its world.
+  // Only this one, never what is merely looked at: to read another system, take the map to its star.
+  const aB = a * (1 - sst(5, 12, mD)); nbR = 0;
+  if (aB > 0.01) {
+    let bj = -1, bq = 0.6 * 0.6;
+    for (let j = 0; j < nMS; j++) { const q = j * 5, x = mcx + MS[q] - MPV[0], y = mcy + MS[q + 1] - MPV[1], z = mcz + MS[q + 2] - MPV[2], d = x * x + y * y + z * z; if (d < bq) { bq = d; bj = j; } }
+    mo(mcx, mcy, mcz);
+    if (bj >= 0 && mproj(MS[bj * 5], MS[bj * 5 + 1], MS[bj * 5 + 2])) {
+      const cx = MC[bj * 3], cy = MC[bj * 3 + 1], cz = MC[bj * 3 + 2], key = cx + ',' + cy + ',' + cz;
+      if (key !== nsKey) { nsKey = key; nsSys = sysOf(cx, cy, cz); nsN = (cx || cy || cz ? nameOf(cx, cy, cz, 9) : 'The home sun') + ', ' + KIND[MS[bj * 5 + 4]]; }
+      const px = PJ[0], py = PJ[1], out = nsSys.length ? nsSys[nsSys.length - 1].orr / SYS : 1e-3, real = ovH * 0.9 / PJ[2], big = 80 * dpr / out, bub = real < big, k = max(real, big), ro = out * k;
+      const T = nsSys.map((w) => w.n + ' · ' + WORLD[w.pal] + (w.ring ? ' · ringed' : '') + (w.moon ? w.moon > 1 ? ' · ' + w.moon + ' moons' : ' · a moon' : ''));
+      X2.font = `${11 * dpr}px ui-monospace,Consolas,monospace`; X2.lineWidth = dpr;
+      if (bub) { nbR = ro + 8 * dpr; nbX = px; nbY = py; }
+      if (bub) { X2.globalAlpha = aB * 0.72; X2.fillStyle = '#04020c'; X2.beginPath(); X2.arc(px, py, ro + 8 * dpr, 0, TAU); X2.fill(); X2.globalAlpha = aB * 0.25; X2.strokeStyle = '#ffe6a8'; X2.stroke(); }
+      // (the label of what is picked sits just above the middle: the names keep clear of it)
+      const LB = [W2 / 2 - 340 * dpr, H2 / 2 - 16 * dpr, 680 * dpr];
+      for (let n = 0; n < nsSys.length; n++) {
+        const w = nsSys[n], r = w.orr / SYS * k; X2.globalAlpha = aB * 0.75; X2.strokeStyle = X2.fillStyle = PCOL[w.pal]; X2.beginPath(); let wx = 0, wy = 0;
+        for (let j = 0; j <= 96; j++) {
+          const t = w.ph + j / 96 * TAU, x = cos(t), z = sin(t), z1 = ms * x + mc * z, sx = px + (ms * z - mc * x) * r, sy = py - (mcp2 * w.inc * z - msp * z1) * r;
+          if (j) X2.lineTo(sx, sy); else { X2.moveTo(sx, sy); wx = sx; wy = sy; }
+        }
+        X2.stroke(); X2.globalAlpha = aB; const rr = clamp(1.6 + w.R / 4500, 2.4, 6.5) * dpr; X2.beginPath(); X2.arc(wx, wy, rr, 0, TAU); X2.fill();
+        if (w.ring) { X2.beginPath(); X2.ellipse(wx, wy, rr * 2, rr * 0.7, -0.4, 0, TAU); X2.stroke(); }
+        if (!bub) {
+          // (as it is: each name by its world, where it does not run over another)
+          const tw = X2.measureText(T[n]).width, lx = wx + rr + 6 * dpr, ly = wy + 4 * dpr; X2.textAlign = 'start';
+          let free = wx > 0 && wx < W2 && ly > 70 * dpr && ly < H2 - 70 * dpr; for (let q = 0; q < LB.length && free; q += 3) if (abs(LB[q + 1] - ly) < 13 * dpr && lx < LB[q] + LB[q + 2] && LB[q] < lx + tw) free = false;
+          if (free) { LB.push(lx, ly, tw); X2.fillStyle = '#f6efff'; X2.globalAlpha = aB * 0.9; X2.fillText(T[n], lx, ly); }
+        }
+      }
+      X2.globalAlpha = aB; X2.fillStyle = SCOL[MS[bj * 5 + 3] | 0] || '#fff'; X2.beginPath(); X2.arc(px, py, 3.5 * dpr, 0, TAU); X2.fill();
+      if (bub) {
+        // (in the bubble: the star's name over it, the worlds listed beside, on the side that has room)
+        T.unshift(nsN); const tw = T.reduce((m, t) => max(m, X2.measureText(t).width), 0) + 22 * dpr, lh = 15 * dpr;
+        const rx = ro + 16 * dpr, bx = px + rx + tw < W2 - 8 * dpr ? px + rx : max(px - rx - tw, 8 * dpr), by = clamp(py - T.length * lh / 2, 92 * dpr, H2 - 84 * dpr - T.length * lh);
+        X2.globalAlpha = aB * 0.75; X2.fillStyle = '#04020c'; X2.fillRect(bx - 6 * dpr, by - 4 * dpr, tw + 6 * dpr, T.length * lh + 6 * dpr); X2.textAlign = 'start';
+        for (let j = 0; j < T.length; j++) {
+          X2.globalAlpha = aB; if (j) { X2.fillStyle = PCOL[nsSys[j - 1].pal]; X2.beginPath(); X2.arc(bx + 3 * dpr, by + j * lh + 6 * dpr, 3 * dpr, 0, TAU); X2.fill(); }
+          X2.fillStyle = j ? '#f6efff' : '#ffe6a8'; X2.globalAlpha = aB * 0.9; X2.fillText(T[j], bx + (j ? 12 : 0) * dpr, by + j * lh + 10 * dpr);
+        }
+      } else if (hypot(px - W2 / 2, py - H2 / 2) > 60 * dpr) { X2.textAlign = 'center'; X2.fillStyle = '#ffe6a8'; X2.globalAlpha = aB; X2.fillText(nsN, px, py - 12 * dpr); }
+      X2.textAlign = 'start';
     }
   }
   // the web: threads, then each galaxy as a glow its size
@@ -703,15 +744,14 @@ function drawMap(a) {
   }
   // what is picked, in words (worked out again only when it changes)
   if (bs !== sel || bm !== selM) {
-    sel = bs; selM = bm; selTxt = ''; selSys = null;
+    sel = bs; selM = bm; selTxt = '';
     if (sel >= 0) {
       pickAt(selM, sel); const far = pickFar();
-      if (selM === 0) { const c = sel * 3, x = MC[c], y = MC[c + 1], z = MC[c + 2], here0 = x === sysX && y === sysY && z === sysZ; selSys = sysOf(x, y, z); selSys.here = here0; selTxt = (x || y || z ? nameOf(x, y, z, 9) : 'The home sun') + ', ' + KIND[MS[sel * 5 + 4]] + (here0 ? ' · this system' : ' · ' + far + ' · click to travel'); }
+      if (selM === 0) { const c = sel * 3, x = MC[c], y = MC[c + 1], z = MC[c + 2], here0 = x === sysX && y === sysY && z === sysZ; selTxt = (x || y || z ? nameOf(x, y, z, 9) : 'The home sun') + ', ' + KIND[MS[sel * 5 + 4]] + (here0 ? ' · this system' : ' · ' + far + ' · click to travel'); }
       if (selM === 1) selTxt = regionOf(round(PO[0] + PA[0]), round(PO[1] + PA[1]), round(PO[2] + PA[2])) + ' of ' + mgName + ' · ' + far + ' · click to travel';
       if (selM === 2) { const q = sel * 6, c = sel * 3; selTxt = galName(WC[c], WC[c + 1], WC[c + 2]).replace(/^t/, 'T') + ', ' + GKIND[WG[q + 4]] + ' · ' + far + ' · click to travel'; }
       if (selM === 4) { const q = sel * 6, c = sel * 3; selTxt = nebName(MNC[c], MNC[c + 1], MNC[c + 2], MNB[q + 4]).replace(/^./, (x) => x.toUpperCase()) + ' · ' + far + ' · click to travel'; }
       if (selM === 3) selTxt = (GWP[sel * 4 + 3] > 0.75 ? 'A supercluster' : 'A thread of galaxies') + ' · ' + far + ' · click to travel';
-      if (selM === 5 && MKE[sel].cell) { const c = MKE[sel].cell; selSys = sysOf(c[0], c[1], c[2]); selSys.here = c[0] === sysX && c[1] === sysY && c[2] === sysZ; }
       if (selM === 5) selTxt = '◆ ' + MKE[sel].e.n + (MKE[sel].more ? ' (and ' + MKE[sel].more + ' more in the logbook)' : '') + ' · ' + far + ' · click to go back there';
     }
   }
@@ -723,33 +763,8 @@ function drawMap(a) {
     pickAt(selM, sel); mo(PO[0], PO[1], PO[2]); const ok = mproj(PA[0], PA[1], PA[2]);
     if (ok) {
       const s = 10 * dpr, ex = PJ[0] - W2 / 2, ey = PJ[1] - H2 / 2, el = hypot(ex, ey); 
-      // A star that is picked shows its system: the orbits of its worlds round it, each world a dot in its colour where
-      // it is on its orbit, and their names beside. A system is far too small to see at the scale of the stars, so it is
-      // drawn enlarged (the outermost orbit some 80 px out) until the map has come near enough to show it as it is.
-      let lift = 0;
-      if (selSys && selSys.length && !(selSys.here && aSys > 0.5)) {
-        const px = PJ[0], py = PJ[1], out = selSys[selSys.length - 1].orr / SYS, real = ovH * 0.9 / PJ[2], big = 80 * dpr / out, k = max(real, big), ro = out * k;
-        if (real < big) { lift = ro + 4 * dpr; X2.globalAlpha = a * 0.72; X2.fillStyle = '#04020c'; X2.beginPath(); X2.arc(px, py, ro + 8 * dpr, 0, TAU); X2.fill(); X2.globalAlpha = a * 0.25; X2.lineWidth = dpr; X2.strokeStyle = '#ffe6a8'; X2.stroke(); }
-        X2.lineWidth = dpr;
-        for (const w of selSys) {
-          const r = w.orr / SYS * k; X2.globalAlpha = a * 0.75; X2.strokeStyle = X2.fillStyle = PCOL[w.pal]; X2.beginPath(); let wx = 0, wy = 0;
-          for (let j = 0; j <= 72; j++) {
-            const t = w.ph + j / 72 * TAU, x = cos(t), z = sin(t), z1 = ms * x + mc * z, sx = px + (ms * z - mc * x) * r, sy = py - (mcp2 * w.inc * z - msp * z1) * r;
-            if (j) X2.lineTo(sx, sy); else { X2.moveTo(sx, sy); wx = sx; wy = sy; }
-          }
-          X2.stroke(); X2.globalAlpha = a; const rr = clamp(1.6 + w.R / 4500, 2.4, 6.5) * dpr; X2.beginPath(); X2.arc(wx, wy, rr, 0, TAU); X2.fill();
-          if (w.ring) { X2.beginPath(); X2.ellipse(wx, wy, rr * 2, rr * 0.7, -0.4, 0, TAU); X2.stroke(); }
-        }
-        // (the names: beside the system, on the side that has room; the label of the pick stays above)
-        X2.font = `${11 * dpr}px ui-monospace,Consolas,monospace`;
-        const T = selSys.map((w) => w.n + ' · ' + WORLD[w.pal] + (w.ring ? ' · ringed' : '') + (w.moon ? w.moon > 1 ? ' · ' + w.moon + ' moons' : ' · a moon' : '')), tw = T.reduce((m, t) => max(m, X2.measureText(t).width), 0) + 22 * dpr, lh = 15 * dpr;
-        const rx = min(ro, 0.3 * W2) + 16 * dpr, bx = px + rx + tw < W2 - 8 * dpr ? px + rx : max(px - rx - tw, 8 * dpr), by = clamp(py - T.length * lh / 2, 92 * dpr, H2 - 84 * dpr - T.length * lh);
-        X2.globalAlpha = a * 0.75; X2.fillStyle = '#04020c'; X2.fillRect(bx - 6 * dpr, by - 4 * dpr, tw + 6 * dpr, T.length * lh + 6 * dpr); X2.textAlign = 'start';
-        for (let j = 0; j < T.length; j++) { X2.globalAlpha = a; X2.fillStyle = PCOL[selSys[j].pal]; X2.beginPath(); X2.arc(bx + 3 * dpr, by + j * lh + 6 * dpr, 3 * dpr, 0, TAU); X2.fill(); X2.fillStyle = '#f6efff'; X2.globalAlpha = a * 0.9; X2.fillText(T[j], bx + 12 * dpr, by + j * lh + 10 * dpr); }
-        X2.textAlign = 'center'; X2.font = `${12 * dpr}px ui-monospace,Consolas,monospace`; X2.strokeStyle = '#ffe6a8'; X2.fillStyle = '#f6efff'; X2.lineWidth = 1.5 * dpr; X2.globalAlpha = a;
-      }
       X2.strokeStyle = '#ffe6a8'; X2.strokeRect(PJ[0] - s, PJ[1] - s, 2 * s, 2 * s);
-      { const w = min(X2.measureText(selTxt).width, W2 - 24 * dpr) / 2 + 8 * dpr, lx = clamp(PJ[0], w, W2 - w), ly = PJ[1] - s - 6 * dpr - lift < 84 * dpr ? PJ[1] + s + 16 * dpr + lift : PJ[1] - s - 6 * dpr - lift; X2.fillStyle = '#04020c'; X2.globalAlpha = a * 0.75; X2.fillRect(lx - w, ly - 13 * dpr, 2 * w, 18 * dpr); X2.globalAlpha = a; X2.fillStyle = selM === 5 ? '#7dffd0' : '#f6efff'; X2.fillText(selTxt, lx, ly, W2 - 24 * dpr); X2.fillStyle = '#f6efff'; }
+      { const w = min(X2.measureText(selTxt).width, W2 - 24 * dpr) / 2 + 8 * dpr, lx = clamp(PJ[0], w, W2 - w), lift = nbR && hypot(PJ[0] - nbX, PJ[1] - nbY) < nbR ? nbR - (nbY - PJ[1]) : 0, ly = PJ[1] - s - 6 * dpr - lift < 84 * dpr ? PJ[1] + s + 16 * dpr + (lift ? nbR + nbY - PJ[1] : 0) : PJ[1] - s - 6 * dpr - lift; X2.fillStyle = '#04020c'; X2.globalAlpha = a * 0.75; X2.fillRect(lx - w, ly - 13 * dpr, 2 * w, 18 * dpr); X2.globalAlpha = a; X2.fillStyle = selM === 5 ? '#7dffd0' : '#f6efff'; X2.fillText(selTxt, lx, ly, W2 - 24 * dpr); X2.fillStyle = '#f6efff'; }
       if (el > 22 * dpr) { X2.globalAlpha = a * 0.3; X2.beginPath(); X2.moveTo(W2 / 2 + ex / el * 8 * dpr, H2 / 2 + ey / el * 8 * dpr); X2.lineTo(PJ[0] - ex / el * s, PJ[1] - ey / el * s); X2.stroke(); X2.globalAlpha = a; }
     }
   }
@@ -765,7 +780,7 @@ function drawMap(a) {
   X2.globalAlpha = a * 0.7; X2.strokeStyle = '#f6efff'; X2.lineWidth = dpr; X2.beginPath(); X2.moveTo(24 * dpr, H2 - 52 * dpr); X2.lineTo(24 * dpr + bw, H2 - 52 * dpr); X2.moveTo(24 * dpr, H2 - 56 * dpr); X2.lineTo(24 * dpr, H2 - 48 * dpr); X2.moveTo(24 * dpr + bw, H2 - 56 * dpr); X2.lineTo(24 * dpr + bw, H2 - 48 * dpr); X2.stroke();
   X2.textAlign = 'start'; X2.fillText(nice < 1 ? (nice * 63241 | 0).toLocaleString('en') + ' times the sun\'s distance' : howFar(nice * 1e7), 24 * dpr, H2 - 62 * dpr); X2.textAlign = 'center';
   X2.globalAlpha = a * 0.75; X2.fillText(mapWhere, W2 / 2, 56 * dpr, W2 - 24 * dpr);
-  X2.globalAlpha = a * 0.7; X2.fillText('mouse looks about · W A S D fly where you look, Q E down and up (Shift: faster) · wheel zooms · N closes', W2 / 2, H2 - 40 * dpr, W2 - 24 * dpr);
+  X2.globalAlpha = a * 0.7; X2.fillText((hov ? 'hover: mouse turns the map · W A S D move level, Q E down and up' : 'mouse looks about · W A S D fly where you look, Q E down and up') + ' (Shift: faster) · wheel zooms · J hover · N closes', W2 / 2, H2 - 40 * dpr, W2 - 24 * dpr);
   X2.fillText('C brings the map to what is picked, R back to you · click or Enter travels there', W2 / 2, H2 - 22 * dpr, W2 - 24 * dpr);
   X2.textAlign = 'start';
 }
@@ -777,14 +792,14 @@ function openMap() {
   mapWhere = mapYou = (glIn > 0.01 && G ? `you are in ${regionOf(cx, cy, cz)} of ${galName(G[13], G[14], G[15])}, ${GKIND[G[4]] === 'elliptical' ? 'an' : 'a'} ${GKIND[G[4]]} galaxy` : 'you are between the galaxies') + ', ' + onW;
   // (the map opens on where it was left if it had not yet closed all the way, else on the camera, looking the way
   // the camera looks in space and the same way round, so what is ahead in the view is ahead on the map)
-  mapOn = true; release(); if (mapK < 0.05) { lD = Math.log(0.05); { const cp = cos(F[PIT]); toU(cp * sin(F[YAW]), sin(F[PIT]), -cp * cos(F[YAW])); myaw = atan2(DIRU[0], DIRU[2]); mpit = clamp(Math.asin(clamp(DIRU[1], -1, 1)), -1.55, 1.55); } for (let j = 0; j < 6; j++) MPV[j] = MCM[j % 3]; } mapZ = 30; sel = -1;
+  mapOn = true; body.classList.add('mp'); release(); if (mapK < 0.05) { lD = Math.log(0.05); { const cp = cos(F[PIT]); toU(cp * sin(F[YAW]), sin(F[PIT]), -cp * cos(F[YAW])); myaw = atan2(DIRU[0], DIRU[2]); mpit = clamp(Math.asin(clamp(DIRU[1], -1, 1)), -1.55, 1.55); } for (let j = 0; j < 6; j++) MPV[j] = MCM[j % 3]; } mapZ = 30; sel = -1;
   const x = MPV[3], y = MPV[4], z = MPV[5]; buildStars(x, y, z); mgKey = '?'; buildGal(x, y, z); buildWeb(x, y, z); buildNeb(x, y, z); gwOn = 0; buildMarks();
 }
 // Closing it leaves the camera looking the way the map looked (the direction in space, turned into the camera's own
 // frame: on a planet that frame is the ground's)
 function closeMap() {
   if (!mapOn) return;
-  mapOn = false; mapW = mapS = mapA = mapDk = mapUp = mapDn = mapF = 0;
+  mapOn = false; body.classList.remove('mp'); mapW = mapS = mapA = mapDk = mapUp = mapDn = mapF = 0;
   here(); const dx = sin(myaw) * cos(mpit), dy = sin(mpit), dz = cos(myaw) * cos(mpit);
   const lx = MR[0] * dx + MR[3] * dy + MR[6] * dz, ly = MR[1] * dx + MR[4] * dy + MR[7] * dz, lz = MR[2] * dx + MR[5] * dy + MR[8] * dz;
   F[YAW] = atan2(lx, -lz); F[PIT] = clamp(Math.asin(clamp(ly, -1, 1)), -1.55, 1.55);
@@ -830,9 +845,14 @@ function navPre(dt) {
     // The map is flown like the camera is: the mouse looks about from where the eye is (the middle of the map, the
     // ring, is what the eye looks at, a way ahead set by the scale), and W A S D fly where it looks, Q E down and up.
     // The last stretch before straight up or down turns stiffer, as a stop that gives.
-    const lim = 1.5608, stiff = abs(mpit) > 1.3 && -mdy * mpit > 0 ? 0.3 + 0.7 * (lim - abs(mpit)) / (lim - 1.3) : 1;
+    const lim = 1.5608, sg = hov ? 1 : -1, stiff = abs(mpit) > 1.3 && sg * mdy * mpit > 0 ? 0.3 + 0.7 * (lim - abs(mpit)) / (lim - 1.3) : 1;
     let dx = sin(myaw) * cos(mpit), dy = sin(mpit), dz = cos(myaw) * cos(mpit);
-    if (mapOn) {
+    if (mapOn && hov) {
+      // hover: the map turns about its middle, and the middle moves level across it
+      myaw -= mdx * 0.004; mpit = clamp(mpit + mdy * 0.004 * stiff, -lim, lim);
+      const sp = mD * (mapF ? 3 : 1) * dt, fw = mapW - mapS, rt = mapDk - mapA;
+      MPV[3] += (sin(myaw) * fw - cos(myaw) * rt) * sp; MPV[4] += (mapUp - mapDn) * sp; MPV[5] += (cos(myaw) * fw + sin(myaw) * rt) * sp;
+    } else if (mapOn) {
       myaw -= mdx * 0.0028; mpit = clamp(mpit - mdy * 0.0028 * stiff, -lim, lim);
       const ex = sin(myaw) * cos(mpit), ey = sin(mpit), ez = cos(myaw) * cos(mpit);
       // (the eye stays where it is: the middle swings round it)
