@@ -247,7 +247,7 @@ let svTab = 0, svDet = 0, svFold = 0;
 const TABS = [['◉', 'Planet'], ['❦', 'Life'], ['⌂', 'Peoples'], ['✶', 'System'], ['✎', 'Chronicle']];
 const GROUPS = [['trees', '🌳', 'Trees'], ['bushes', '🌿', 'Bushes'], ['fungi', '🍄', 'Fungi'], ['minerals', '💎', 'Minerals'],
   ['land', '🐾', 'Animals'], ['water', '🐟', 'In the water'], ['insects', '🦋', 'Insects']];
-const PCOL = ['#6fcf8f', '#5fb0e0', '#d9a066', '#dfe9f5', '#f0643a', '#b07be0'], SCOL = ['#ffd27a', '#9cc4ff', '#ff7a4a', '#f2f6ff'];
+const PCOL = ['#6fcf8f', '#5fb0e0', '#d9a066', '#dfe9f5', '#f0643a', '#b07be0'], SCOL = ['#ffd27a', '#9cc4ff', '#ff7a4a', '#f2f6ff', '#ffab5c', '#a05a48', '#fff4e0', '#b9a8ff', '#ff4a2a', '#ff8f66'];
 const rgb = (c, k = 1.5) => `rgb(${c.map((v) => min(255, v * 255 * k + 25) | 0).join(',')})`;
 const colOf = (n) => LOOK[n] ? rgb(LOOK[n].slice(4, 7)) : BEAST[n] ? rgb(BEAST[n].slice(9, 12)) : BUG[n] ? rgb(BUG[n], 1) : '#7fc3d8';
 const bar = (f, c) => `<i class=br><i style="width:${(max(0, min(1, f)) * 100) | 0}%;background:${c}"></i></i>`;
@@ -287,7 +287,7 @@ function panel(i) {
   if (bound >= 0 && bound !== i) share(bound); // the land shows the planet the camera is on
   const name = !sysX && !sysY && !sysZ && i === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + i);
   const all = GROUPS.reduce((a, [k]) => a.concat(k === 'minerals' ? minerals : L[k]), []), known = all.filter((n) => SEEN.has(n)).length;
-  let h = `<div class=hd>${globe(o)}<div><b>${name}</b><small>${WORLD[pal]} · ${(R / 1000).toFixed(1)} km · ${[...S.cl].map((c) => `<em>${c}</em>`).join('')}</small></div></div><nav>`
+  let h = `<div class=hd>${globe(o)}<div><b>${name}</b><small>${bodyKind(i)} · ${(R / 1000).toFixed(1)} km · ${[...S.cl].map((c) => `<em>${c}</em>`).join('')}</small></div></div><nav>`
     + TABS.map(([ic, t], k) => `<span data-t=${k}${k === svTab ? ' class=on' : ''}>${ic} ${t}</span>`).join('') + '</nav><section>';
   if (svTab === 0) {
     const life = L.trees.length + L.bushes.length + L.fungi.length + L.land.length + L.water.length + L.insects.length;
@@ -322,12 +322,12 @@ function panel(i) {
   else {
     const home = !sysX && !sysY && !sysZ;
     const gk = nGL ? GKIND[GL[4]] : '';
-    h += `<p class=nt>${home ? 'The home system' : nameOf(sysX, sysY, sysZ, 9)}, ${KIND[sysT]}, in ${regionOf(sysX, sysY, sysZ)}${nGL && glIn > 0.01 ? ` of ${galName(GL[13], GL[14], GL[15])}, ${gk === 'elliptical' ? 'an' : 'a'} ${gk} galaxy` : ''}. O draws its orbits over the view; N opens the far map.</p><table>`;
+    h += `<p class=nt>${home ? 'The home system' : nameOf(sysX, sysY, sysZ, 9)}, ${home ? 'yellow dwarf' : sysKind()}, in ${regionOf(sysX, sysY, sysZ)}${nGL && glIn > 0.01 ? ` of ${galName(GL[13], GL[14], GL[15])}, ${gk === 'elliptical' ? 'an' : 'a'} ${gk} galaxy` : ''}. O draws its orbits over the view; N opens the far map.</p><table>`;
     for (let k = 0, q = 0; k < nBody; k++, q += 16) {
       const ty = BODY[q + 4]; if (ty === 4) continue;
       const nm = ty === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9)) : ty === 3 ? 'moon' : home && k === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + k);
       const d = hypot(BODY[q] - CAMU[0], BODY[q + 1] - CAMU[1], BODY[q + 2] - CAMU[2]) - BODY[q + 3];
-      h += `<tr${k === i ? ' class=on' : ''}><td><i class=dt style="background:${ty === 1 ? SCOL[BODY[q + 6]] : ty === 3 ? '#bbb' : PCOL[BODY[q + 6]]}"></i>${ty === 3 ? '&nbsp;&nbsp;' : ''}${nm}</td><td>${ty === 2 ? WORLD[BODY[q + 6]] : ty === 1 ? 'star' : ''}</td><td>${(BODY[q + 3] / 1000).toFixed(1)} km</td><td>${d < 50 ? 'here' : howFar(d)}</td></tr>`;
+      h += `<tr${k === i ? ' class=on' : ''}><td><i class=dt style="background:${ty === 1 ? SCOL[BODY[q + 6]] : ty === 3 ? '#bbb' : PCOL[BODY[q + 6]]}"></i>${ty === 3 ? '&nbsp;&nbsp;' : ''}${nm}</td><td>${ty === 2 ? bodyKind(k) : ty === 1 ? 'star' : ''}</td><td>${(BODY[q + 3] / 1000).toFixed(1)} km</td><td>${d < 50 ? 'here' : howFar(d)}</td></tr>`;
     }
     h += '</table>';
   }

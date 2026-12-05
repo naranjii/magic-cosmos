@@ -291,7 +291,7 @@ function scanAt() {
 // The card over the name at the foot of the view: what the middle of the view rests on and its measures. It shows
 // for a while after a scan (F), and whenever the view is held on something.
 let cardT = 0, cardS = '', cardN = 0;
-const STK = ['5 800 K, yellow', '22 000 K, blue', '3 400 K, red', '12 000 K, white'];
+const STK = ['5 800 K, yellow', '22 000 K, blue', '3 400 K, red', '12 000 K, white', '4 600 K, orange', '1 800 K, dull red, banded with cloud', '8 500 K, white', '90 000 K, violet, boiling off', '2 800 K, deep red, sooty', '3 200 K, red'];
 function card() {
   if ((cardN = (cardN + 1) % 10)) return; // (six times a second is enough)
   const rows = []; let title = '', sub = '';
@@ -339,11 +339,11 @@ function card() {
     title = tgtName.split(', ')[0]; here(); sub = howFar(max(hypot(CAMU[0] - BODY[o], CAMU[1] - BODY[o + 1], CAMU[2] - BODY[o + 2]) - R, 0));
     if (ty === 1) {
       let np = 0; for (let j = 0; j < nBody; j++) if (BODY[j * 16 + 4] === 2) np++;
-      row('Kind', BODY[o + 7] === 2 ? 'pulsar' : BODY[o + 7] === 3 ? 'white dwarf, feeding on its twin' : KIND[sysT] === 'twin suns' ? 'one of twin suns' : KIND[sysT]); row('Radius', howFar(R)); row('Surface', STK[pal]); row('Worlds', np || 'none');
+      row('Kind', BODY[o + 7] === 2 ? sysKind() : BODY[o + 7] === 3 ? 'white dwarf, feeding on its twin' : sysT === 1 ? 'one of twin suns' : sysKind()); row('Radius', howFar(R)); row('Surface', STK[pal]); if (BODY[o + 7] === 4) row('Light', 'swells and fades, every ' + (TAU / 0.25).toFixed(0) + ' s'); if (BODY[o + 7] === 5) row('Flares', 'great and often'); if (pal === 7 && sysT === 0) row('Wind', 'throwing its gas off'); if (pal === 7 && sysT === 4) row('Field', 'the strongest there is'); row('Worlds', np || 'none');
     } else if (ty === 2) {
       let nm = 0; for (let j = 0; j < nBody; j++) if (BODY[j * 16 + 4] === 3 && BODY[j * 16 + 10] === i) nm++;
       const sea = BODY[o + 9], ice = BODY[o + 15], v = VOLC[i];
-      row('Kind', WORLD[pal]); row('Radius', howFar(R)); row(pal === 4 ? 'Lava' : 'Water', sea > 0.6 ? 'an ocean, few islands' : sea > 0.26 ? 'seas and lakes' : 'a few lakes');
+      row('Kind', bodyKind(i)); row('Radius', howFar(R)); row(pal === 4 ? 'Lava' : 'Water', sea > 0.6 ? 'an ocean, few islands' : sea > 0.26 ? 'seas and lakes' : 'a few lakes');
       row('Ice', ice > 0.995 ? 'frozen all over' : ice > 0.12 ? 'wide polar caps' : 'small polar caps'); row('Volcanoes', v > 0.6 ? 'many' : v > 0 ? 'some' : 'none');
       row('Moons', nm || 'none'); if (BODY[o + 7]) row('Rings', 'yes'); if (ISLE[i]) row('Sky', 'islands adrift over its sea');
       if (pal !== 4 && (BODY[o + 5] * 0.618) % 1 < 0.45) row('Field', 'strong: auroras at the poles');
@@ -573,9 +573,9 @@ function buildMarks() {
 function sysOf(ix, iy, iz) {
   const L = [];
   if (!ix && !iy && !iz) {
-    const d = (x, y, z) => hypot(x - HSUN[0], y - HSUN[1], z - HSUN[2]), w = (k, pal, R, ring, orr, inc, ph, moon) => L.push({ n: k === 1 ? 'Home' : nameOf(0, 0, 0, 20 + k), k, pal, R, ring, orr, inc, ph, moon });
-    w(5, 4, 5000, 0, 3.4e5, 0.05, 1, 0); w(6, 2, 14000, 0, 1.6e6, 0.08, 4, 0); w(7, 3, 22000, 1, 2.8e6, -0.06, 2.2, 0);
-    w(1, 0, 8000, 0, d(0, -8000, 0), 0, 0.6, 0); w(2, 1, 2600, 1, d(16000, 26000, -14000), 0.02, 0.75, 2);
+    const d = (x, y, z) => hypot(x - HSUN[0], y - HSUN[1], z - HSUN[2]), w = (k, pal, R, ring, orr, inc, ph, moon, sea, volc) => L.push({ n: k === 1 ? 'Home' : nameOf(0, 0, 0, 20 + k), k, kd: worldKind(pal, R, sea, volc, 0, false), pal, R, ring, orr, inc, ph, moon });
+    w(5, 4, 5000, 0, 3.4e5, 0.05, 1, 0, 0.46, 1); w(6, 2, 14000, 0, 1.6e6, 0.08, 4, 0, 0.22, 0.15); w(7, 3, 22000, 1, 2.8e6, -0.06, 2.2, 0, 0.42, 0.1);
+    w(1, 0, 8000, 0, d(0, -8000, 0), 0, 0.6, 0, 0.4, 0.3); w(2, 1, 2600, 1, d(16000, 26000, -14000), 0.02, 0.75, 2, 0.58, 0.2);
     return L.sort((a, b) => a.orr - b.orr);
   }
   starOf(ix, iy, iz, STB, 0); if (!STB[3]) return L;
@@ -583,7 +583,9 @@ function sysOf(ix, iy, iz) {
   for (let p = 0, np = 2 + (h(8) * 3.99 | 0); p < np && k < 14; p++) {
     orr *= 1.5 + h(10 + p);
     const moon = h(110 + p) < 0.5 ? 1 : 0;
-    L.push({ n: nameOf(ix, iy, iz, 20 + k), k, pal: ty === 4 || (ty === 2 && !p) ? 4 : 1 + (h(60 + p) * 4.99 | 0), R: 3000 + 21000 * h(20 + p) * h(30 + p), ring: h(50 + p) < 0.28 ? 1 : 0, orr, inc: (h(100 + p) - 0.5) * 0.3, ph: h(90 + p) * TAU, moon });
+    const pal = ty === 4 || (ty === 2 && !p) ? 4 : 1 + (h(60 + p) * 4.99 | 0), R = 3000 + 21000 * h(20 + p) * h(30 + p), wt = h(80 + p);
+    const sea = wt < 0.18 ? 0.66 + 0.06 * h(81 + p) : wt < 0.34 ? 0.08 + 0.1 * h(81 + p) : 0.28 + 0.3 * h(81 + p), volc = pal === 4 ? 1 : h(140 + p) < 0.45 ? 0.15 + 0.7 * h(141 + p) : 0;
+    L.push({ n: nameOf(ix, iy, iz, 20 + k), k, kd: worldKind(pal, R, sea, volc, ty, ty === 2 && !p), pal, R, ring: h(50 + p) < 0.28 ? 1 : 0, orr, inc: (h(100 + p) - 0.5) * 0.3, ph: h(90 + p) * TAU, moon });
     k += 1 + moon;
   }
   return L;
@@ -653,9 +655,9 @@ function drawMap(a) {
     if (bj >= 0 && mproj(MS[bj * 5], MS[bj * 5 + 1], MS[bj * 5 + 2])) {
       const cx = MC[bj * 3], cy = MC[bj * 3 + 1], cz = MC[bj * 3 + 2], key = cx + ',' + cy + ',' + cz;
       NSP[0] = mcx + MS[bj * 5]; NSP[1] = mcy + MS[bj * 5 + 1]; NSP[2] = mcz + MS[bj * 5 + 2];
-      if (key !== nsKey) { if (selM === 6) sel = -2; nsKey = key; nsSys = sysOf(cx, cy, cz); nsN = (cx || cy || cz ? nameOf(cx, cy, cz, 9) : 'The home sun') + ', ' + KIND[MS[bj * 5 + 4]]; }
+      if (key !== nsKey) { if (selM === 6) sel = -2; nsKey = key; nsSys = sysOf(cx, cy, cz); nsN = (cx || cy || cz ? nameOf(cx, cy, cz, 9) : 'The home sun') + ', ' + starKind(cx, cy, cz, MS[bj * 5 + 4], MS[bj * 5 + 3]); }
       const px = PJ[0], py = PJ[1], out = nsSys.length ? nsSys[nsSys.length - 1].orr / SYS : 1e-3, real = ovH * 0.9 / PJ[2], big = 80 * dpr / out, bub = real < big, k = max(real, big), ro = out * k;
-      const T = nsSys.map((w) => w.n + ' · ' + WORLD[w.pal] + (w.ring ? ' · ringed' : '') + (w.moon ? w.moon > 1 ? ' · ' + w.moon + ' moons' : ' · a moon' : ''));
+      const T = nsSys.map((w) => w.n + ' · ' + w.kd + (w.ring ? ' · ringed' : '') + (w.moon ? w.moon > 1 ? ' · ' + w.moon + ' moons' : ' · a moon' : ''));
       X2.font = `${11 * dpr}px ui-monospace,Consolas,monospace`; X2.lineWidth = dpr;
       if (bub) { nbR = ro + 8 * dpr; nbX = px; nbY = py; } else if (aB > 0.5) nsJ = bj;
       if (bub) { X2.globalAlpha = aB * 0.72; X2.fillStyle = '#04020c'; X2.beginPath(); X2.arc(px, py, ro + 8 * dpr, 0, TAU); X2.fill(); X2.globalAlpha = aB * 0.25; X2.strokeStyle = '#ffe6a8'; X2.stroke(); }
@@ -775,12 +777,12 @@ function drawMap(a) {
     sel = bs; selM = bm; selTxt = '';
     if (sel >= 0) {
       pickAt(selM, sel); const far = pickFar();
-      if (selM === 0) { const c = sel * 3, x = MC[c], y = MC[c + 1], z = MC[c + 2], here0 = x === sysX && y === sysY && z === sysZ; selTxt = (x || y || z ? nameOf(x, y, z, 9) : 'The home sun') + ', ' + KIND[MS[sel * 5 + 4]] + (here0 ? ' · this system' : ' · ' + far + ' · click to travel'); }
+      if (selM === 0) { const c = sel * 3, x = MC[c], y = MC[c + 1], z = MC[c + 2], here0 = x === sysX && y === sysY && z === sysZ; selTxt = (x || y || z ? nameOf(x, y, z, 9) : 'The home sun') + ', ' + starKind(x, y, z, MS[sel * 5 + 4], MS[sel * 5 + 3]) + (here0 ? ' · this system' : ' · ' + far + ' · click to travel'); }
       if (selM === 1) selTxt = regionOf(round(PO[0] + PA[0]), round(PO[1] + PA[1]), round(PO[2] + PA[2])) + ' of ' + mgName + ' · ' + far + ' · click to travel';
       if (selM === 2) { const q = sel * 6, c = sel * 3; selTxt = galName(WC[c], WC[c + 1], WC[c + 2]).replace(/^t/, 'T') + ', ' + GKIND[WG[q + 4]] + ' · ' + far + ' · click to travel'; }
       if (selM === 4) { const q = sel * 6, c = sel * 3; selTxt = nebName(MNC[c], MNC[c + 1], MNC[c + 2], MNB[q + 4]).replace(/^./, (x) => x.toUpperCase()) + ' · ' + far + ' · click to travel'; }
       if (selM === 3) selTxt = (GWP[sel * 4 + 3] > 0.75 ? 'A supercluster' : 'A thread of galaxies') + ' · ' + far + ' · click to travel';
-      if (selM === 6) { const w = nsSys[sel]; selTxt = w.n + ', ' + WORLD[w.pal] + ' of ' + nsN.split(',')[0] + ' · ' + far + ' · click to travel there and land'; }
+      if (selM === 6) { const w = nsSys[sel]; selTxt = w.n + ', ' + w.kd + ' of ' + nsN.split(',')[0] + ' · ' + far + ' · click to travel there and land'; }
       if (selM === 5) selTxt = '◆ ' + MKE[sel].e.n + (MKE[sel].more ? ' (and ' + MKE[sel].more + ' more in the logbook)' : '') + ' · ' + far + ' · click to go back there';
     }
   }

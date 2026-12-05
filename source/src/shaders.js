@@ -1083,7 +1083,8 @@ fn space(rd0: vec3f, full: bool, sv: vec3f) -> vec3f {
 // 8 ruins (palette: which kind; third vec4: its axis), 9 a derelict ship (third vec4: its axis), 10 a wormhole's mouth
 // (palette: the colour of the star at its other end). Planets are coloured by the same formula their ground is made from.
 const BAX = vec3f(.3162, .9487, 0.);
-const STC = array<vec3f, 4>(vec3f(1., .70, .36), vec3f(.42, .66, 1.), vec3f(1., .30, .10), vec3f(.85, .92, 1.));
+// (0 yellow, 1 blue, 2 red giant, 3 white dwarf, 4 orange, 5 brown dwarf, 6 white, 7 violet, 8 carbon red, 9 red dwarf)
+const STC = array<vec3f, 10>(vec3f(1., .70, .36), vec3f(.42, .66, 1.), vec3f(1., .30, .10), vec3f(.85, .92, 1.), vec3f(1., .52, .2), vec3f(.36, .12, .07), vec3f(1., .93, .8), vec3f(.6, .5, 1.), vec3f(1., .13, .04), vec3f(1., .26, .09));
 // The face of a star (k: yellow, blue, red giant, white dwarf). Its gas turns faster at the equator than near the poles.
 // Granules: cells of gas welling up, bright in their middle with dark lanes between (a red giant's are huge and slow).
 // Spots in a belt either side of the equator, dark with a paler fringe, and bright faculae round them. Darker and
@@ -1100,17 +1101,23 @@ fn gran(p: vec3f, t: f32) -> vec2f {
   return vec2f(sqrt(d2) - sqrt(d1), id);
 }
 fn sunS(n: vec3f, rd: vec3f, k: i32, sd: f32) -> vec3f {
-  let t = g.cam.w; let f = select(1., .3, k == 2); let slow = select(1., .25, k == 2);
+  let gi = k == 2 || k == 8; let t = g.cam.w; let f = select(1., .3, gi); let slow = select(1., .25, gi);
   let lon = t * .015 * slow * (1. - .45 * n.y * n.y); let cs = cos(lon); let sn = sin(lon);
   let m = vec3f(n.x * cs - n.z * sn, n.y, n.x * sn + n.z * cs);
   let w = vN(m * 5. * f + sd);
   let ga = gran(m * 26. * f + w * 1.5, t * .5 * slow); let gb = gran(m * 61. * f + 9.1, t * .8 * slow);
   let g2 = ss(0., .3, gb.x) * (.6 + .4 * gb.y); let gr = ss(.02, .34, ga.x) * (.62 + .38 * ga.y) * .74 + g2 * .26;
-  let sp0 = vN(m * 4.5 * f + sd * 3.1); let belt = mix(exp(-pow((abs(n.y) - .3) / .2, 2.)), 1., select(0., .7, k == 2));
+  let sp0 = vN(m * 4.5 * f + sd * 3.1); let belt = mix(exp(-pow((abs(n.y) - .3) / .2, 2.)), 1., select(0., .7, gi));
   let pen = ss(.60, .66, sp0) * belt * select(1., .2, k == 3); let um = ss(.67, .72, sp0) * belt * select(1., .2, k == 3);
   var c = STC[k] * (.7 + 3.2 * gr * gr) * (1. - .5 * pen) * (1. - .8 * um);
-  c += STC[k] * 2.2 * ss(.5, .6, sp0) * (1. - pen) * pow(g2, 3.) * belt + vec3f(3.) * pow(gr, 7.) * select(1., .25, k == 2) * (1. - pen);
+  c += STC[k] * 2.2 * ss(.5, .6, sp0) * (1. - pen) * pow(g2, 3.) * belt + vec3f(3.) * pow(gr, 7.) * select(1., .25, gi) * (1. - pen);
   if (k == 3) { c = STC[3] * (3. + 2. * g2 * g2); }
+  // (the small cool suns are dimmer: a red dwarf's face is a deep ember, an orange dwarf's between it and a sun's)
+  c *= select(select(1., .8, k == 4), .5, k == 9);
+  // a brown dwarf never lit: a dull ember under bands of cloud that drift past one another, with a storm or two
+  if (k == 5) { let bd = .5 + .5 * sin(n.y * 19. + w * 2.5 + sin(n.y * 7.) * 2.); c = STC[5] * (.5 + 1.6 * bd * bd + 1.2 * ss(.62, .7, sp0)) + vec3f(.5, .1, .02) * pow(gr, 4.) * .5; }
+  // a carbon star is sooty: dark clouds of it drift over the face
+  if (k == 8) { c *= 1. - .6 * ss(.45, .7, vN(m * 2.2 + sd + t * .004)); }
   let mu = sat(dot(n, -rd));
   return mix(c * vec3f(1., .55, .3), c, pow(mu, .5)) * (.25 + .75 * pow(mu, .55));
 }
@@ -1322,14 +1329,16 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
       // a sun's corona; from far away a steady point of light to steer by
       // (the point comes up out of the sky's own stars as the sun is neared, from a star cell off: the suns of the
       // cells around are listed only that far, and would else spring up at full strength close by)
-      let col = STC[i32(Q.z)];
+      // (a variable swells and fades in a slow beat)
+      let col = STC[i32(Q.z)] * select(1., 1. + .45 * sin(t * .25), ty == 1 && Q.w > 3.5 && Q.w < 4.5);
       // (seen from near, the glow round the limb is held back so that what stands off it shows)
       c += col * (exp(-max(dm - P.w, 0.) / (P.w * .3)) * mix(.9, .3, ss(30., 300., P.w / (b * px))) + pow(P.w / max(dm, P.w), 2.5) * .16 + exp(-pow(dm / (b * px * 1.8), 2.)) * 3. * ss(3., .8, P.w / (b * px)) * ss(5e7, 2e7, b));
       if (P.w > b * px * 10. && dm > P.w * .97 && dm < P.w * 2.4) {
         // From near: prominences, tongues of gas standing off the limb where the field holds them up (tall and slow on
         // a red giant, none on a white dwarf); streamers, the rays of the corona; and now and then a flare
         let k = i32(Q.z); let q = normalize(rd * b - P.xyz); let hg = max(dm - P.w, 0.) / P.w;
-        let pk = select(select(select(1., .5, k == 1), 1.8, k == 2), 0., k == 3);
+        // (a flare star's eruptions are far greater; a Wolf-Rayet star's gas streams off it; a brown dwarf has none)
+        let pk = select(select(select(1., .5, k == 1), 1.8, k == 2 || k == 8), 0., k == 3 || k == 5) * select(1., 2.2, k == 7) * select(1., 2.6, Q.w > 4.5);
         let ar = pow(sat(vN(q * 5. + Q.y + vec3f(0., t * .02, 0.)) * 1.6 - .5), 2.);
         let fl = vN(q * 24. + vec3f(0., -t * .12 - hg * 5., Q.y));
         c += mix(vec3f(1.3, .3, .12), col, .35) * ar * exp(-hg / (.05 + .28 * ar * pk)) * (.35 + 1.3 * fl) * 5. * pk * ss(.97, 1., dm / P.w);
@@ -1359,7 +1368,7 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
   if (bi >= 0) {
     let P = g.bd[bi * 4]; let Q = g.bd[bi * 4 + 1]; let S = g.bd[bi * 4 + 2]; let L = g.bd[bi * 4 + 3].xyz; let ty = i32(Q.x);
     let p = rd * max(bt, 0.) - P.xyz; let nr = normalize(p); var bc = vec3f(0.);
-    if (ty == 1) { bc = sunS(nr, rd, i32(Q.z), Q.y); }
+    if (ty == 1) { bc = sunS(nr, rd, i32(Q.z), Q.y) * select(1., 1. + .45 * sin(t * .25), Q.w > 3.5 && Q.w < 4.5); }
     else if (ty == 6) { bc = moonS(nr, rd, L, Q.y, 0, px * max(bt, 0.) / P.w) * .6 + vec3f(.5, .7, 1.) * pow(vN(nr * 5. + t * .3), 4.) * S.w * 2.; }
     else if (ty == 7) {
       // a rogue world: no sun, only the faint light of the stars round it and its own warmth glowing through cracks
@@ -1416,7 +1425,7 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
       }
     }
     // (only near enough for 32-bit floats to tell the two stars apart; this far off it is all one point anyway)
-    if (ty == 1 && Q.w > 2.5 && dot(P.xyz, P.xyz) < P.w * P.w * 1e9) {
+    if (ty == 1 && Q.w > 2.5 && Q.w < 3.5 && dot(P.xyz, P.xyz) < P.w * P.w * 1e9) {
       // a white dwarf feeding on its twin (always the list's first body): a stream of gas falls off the twin, curves
       // round, and spirals into a hot disc round the dwarf, white at its heart and orange at its rim
       let D = g.bd[0].xyz; let Rd = g.bd[0].w; let ab = normalize(P.xyz - D); let N = normalize(vec3f(0., 1., .2));

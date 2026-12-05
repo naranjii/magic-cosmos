@@ -189,6 +189,10 @@ function nebIn() {
 }
 // the star of cell (ix, iy, iz) into A[o..o+5]: x, y, z, radius (0: the cell is empty), colour, kind
 // kinds: 0 sun, 1 twin suns, 2 red giant, 3 white dwarf, 4 supernova remnant. The four cells next to home are fixed.
+// The kind says how the system is built; within it the star has a class, which shows in its colour and size
+// (colours: 0 yellow, 1 blue, 2 red giant, 3 white dwarf, 4 orange, 5 brown dwarf, 6 white, 7 violet, 8 carbon red,
+// 9 red dwarf) and is named by starKind below. Most single suns are small and red or orange, as most stars are; the
+// blue ones are giants, a few of them supergiants or Wolf-Rayet stars throwing their gas off.
 function starOf(ix, iy, iz, A, o) {
   if (!ix && !iy && !iz) { A[o] = HSUN[0]; A[o + 1] = HSUN[1]; A[o + 2] = HSUN[2]; A[o + 3] = 12000; A[o + 4] = 0; A[o + 5] = 0; return; }
   let ty;
@@ -207,9 +211,43 @@ function starOf(ix, iy, iz, A, o) {
     ty = v < 0.62 ? 0 : v < 0.76 ? 1 : v < 0.88 ? 2 : v < 0.95 ? 3 : 4;
   }
   A[o] = (ix + (hash3(ix, iy, iz, 2) - 0.5) * 0.5) * SYS; A[o + 1] = (iy + (hash3(ix, iy, iz, 3) - 0.5) * 0.5) * SYS; A[o + 2] = (iz + (hash3(ix, iy, iz, 4) - 0.5) * 0.5) * SYS;
-  A[o + 3] = (ty === 2 ? 110000 : ty > 2 ? 2500 : 15000) * (0.8 + 0.4 * hash3(ix, iy, iz, 5));
-  A[o + 4] = ty === 2 ? 2 : ty > 2 ? 3 : hash3(ix, iy, iz, 6) < blue ? 0 : 1; A[o + 5] = ty;
+  const u6 = hash3(ix, iy, iz, 6), u = hash3(ix, iy, iz, 12); let col, rk = 1;
+  if (ty === 2) { col = u < 0.13 ? 8 : 2; if (u > 0.86) rk = 1.9; }
+  else if (ty > 2) col = ty === 4 && u < 0.22 ? 7 : 3;
+  else if (ty === 1) col = u6 < blue ? 0 : 1;
+  else if (u6 < blue) { col = u < 0.34 ? 9 : u < 0.56 ? 4 : u < 0.9 ? 0 : u < 0.95 ? 5 : 6; rk = col === 9 ? 0.45 : col === 4 ? 0.72 : col === 5 ? 0.2 : col === 6 ? 1.25 : 1; }
+  else { col = u < 0.5 ? 6 : u < 0.97 ? 1 : 7; rk = col === 6 ? 1.3 : col === 7 ? 1.7 : u < 0.9 ? 2.2 : 4.2; }
+  A[o + 3] = (ty === 2 ? 110000 : ty > 2 ? 2500 : 15000) * (0.8 + 0.4 * hash3(ix, iy, iz, 5)) * rk;
+  A[o + 4] = col; A[o + 5] = ty;
 }
+// The class of the star of cell (ix, iy, iz), of kind ty and colour col (as starOf gives them), in words.
+// Some stars change as they are watched (starVar): 1 a variable, swelling and fading in a slow beat (a Cepheid among
+// the yellow and white suns, a Mira among the red giants), 2 a flare star, a red dwarf given to great eruptions.
+function starVar(ix, iy, iz, ty, col) {
+  if (!ix && !iy && !iz) return 0;
+  const v = hash3(ix, iy, iz, 13);
+  return ty === 0 && (col === 0 || col === 6) && v < 0.12 ? 1 : ty === 2 && col === 2 && v < 0.2 ? 1 : ty === 0 && col === 9 && v < 0.3 ? 2 : 0;
+}
+const SKN = ['yellow dwarf', 'blue giant', 'red giant', 'white dwarf', 'orange dwarf', 'brown dwarf', 'white star', 'Wolf-Rayet star', 'carbon star', 'red dwarf'];
+function starKind(ix, iy, iz, ty, col) {
+  if (ty === 1) return 'twin suns'; if (ty === 3) return 'white dwarf'; if (ty === 4) return col === 7 ? 'magnetar' : 'pulsar';
+  const v = starVar(ix, iy, iz, ty, col), u = hash3(ix, iy, iz, 12);
+  if (ty === 2) return col === 8 ? 'carbon star' : v ? 'Mira variable' : u > 0.86 ? 'red supergiant' : 'red giant';
+  return v === 1 ? 'Cepheid variable' : v === 2 ? 'flare star' : col === 1 && u >= 0.9 ? 'blue supergiant' : SKN[col];
+}
+// the class of the camera's system's star
+const sysKind = () => starKind(sysX, sysY, sysZ, sysT, BODY[6]);
+// The class of a world, from what it is made of and how big it is: palette, radius, how much sea, how volcanic, the
+// kind of its star, and whether it is that star's innermost world. The innermost world of a red giant is what is left
+// of a larger one whose air the swollen star has stripped off; the worlds of a pulsar are cinders of iron.
+function worldKind(pal, R, sea, volc, st, first) {
+  const a = pal === 4 ? (st === 4 ? 'iron' : st === 2 && first ? 'chthonian' : sea > 0.5 ? 'magma ocean' : 'lava')
+    : pal === 3 ? (sea > 0.6 ? 'buried ocean' : 'ice') : pal === 1 ? (sea > 0.6 ? 'ocean' : 'water')
+    : pal === 2 ? (volc > 0.6 ? 'sulfur' : 'desert') : pal === 5 ? (volc > 0.6 ? 'volcanic violet' : 'violet') : volc > 0.6 ? 'volcanic' : '';
+  const b = R < 4500 ? 'dwarf planet' : R > 19000 ? 'mega-Earth' : R > 13000 ? 'super-Earth' : 'world';
+  return (a ? a + ' ' : '') + b;
+}
+const bodyKind = (i) => worldKind(BODY[i * 16 + 6], BODY[i * 16 + 3], BODY[i * 16 + 9], VOLC[i], sysT, i === 1);
 function addBody(x, y, z, R, type, seed, pal, ring, amp, sea, par, orr, ph, sp, inc, ice = 0, volc = 0) {
   const o = nBody * 16; BODY[o + 15] = ice; VOLC[nBody] = volc;
   // home and the water world have one; of the others, four in ten that are neither scorched nor frozen all over
@@ -291,7 +329,8 @@ function fillSystem(ix, iy, iz) {
     addBody(0, 0, 0, rs * (feed ? 0.3 : 0.62), 1, 2, feed ? 3 : 1, feed ? 3 : 0, 0, 0, -2, rs * 5, PI, 0.05, 0.2); par = -2;
   }
   // a white dwarf sweeps two beams round (ring 1); at the heart of a supernova's remnant a pulsar, far faster (ring 2)
-  else addBody(scx, scy, scz, rs, 1, 1, TS[4], sysT === 3 ? 1 : sysT === 4 ? 2 : 0, 0, 0, -1, 0, 0, 0, 0);
+  // (and what a single star does as it is watched: 4 a variable, 5 a flare star)
+  else addBody(scx, scy, scz, rs, 1, 1, TS[4], sysT === 3 ? 1 : sysT === 4 ? 2 : [0, 4, 5][starVar(ix, iy, iz, sysT, TS[4])], 0, 0, -1, 0, 0, 0, 0);
   if (sysT === 4) addBody(scx, scy, scz, 4e5, 4, h(7) * 50, 0, 0, 0, 0, -1, 0, 0, 0, 0);
   let orr = sysT === 2 ? 5e5 : sysT === 4 ? 5.5e5 : sysT === 1 ? 2.2e5 : 1.6e5;
   for (let p = 0, np = 2 + (h(8) * 3.99 | 0); p < np && nBody < 14; p++) {
@@ -693,13 +732,13 @@ function label() {
   for (let i = 0, o = 0; i < nBody; i++, o += 16) {
     const t = BODY[o + 4], home = !sysX && !sysY && !sysZ;
     if (t === 4) continue;
-    see(BODY[o], BODY[o + 1], BODY[o + 2], t === 6 ? BODY[o + 3] * 30 : BODY[o + 3], t === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9) + ', ' + KIND[sysT]) : t === 3 ? moonName(i) : t === 6 ? cometName(i) : t === 7 ? nameOf(sysX, sysY, sysZ, 20 + i) + ', rogue world' : t === 8 ? ruinName(i) : t === 9 ? wreckName(i) : t === 10 ? wormName(i)
-      : home && i === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + i) + ', ' + WORLD[BODY[o + 6]], i === bound && F[CY] < 0.3 * BODY[o + 3], 1, i, 0, 0);
+    see(BODY[o], BODY[o + 1], BODY[o + 2], t === 6 ? BODY[o + 3] * 30 : BODY[o + 3], t === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9) + ', ' + sysKind()) : t === 3 ? moonName(i) : t === 6 ? cometName(i) : t === 7 ? nameOf(sysX, sysY, sysZ, 20 + i) + ', rogue world' : t === 8 ? ruinName(i) : t === 9 ? wreckName(i) : t === 10 ? wormName(i)
+      : home && i === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + i) + ', ' + bodyKind(i), i === bound && F[CY] < 0.3 * BODY[o + 3], 1, i, 0, 0);
   }
   const ix = round(CAMU[0] / SYS), iy = round(CAMU[1] / SYS), iz = round(CAMU[2] / SYS);
   for (let k = 0; k < 27; k++) {
     const o = k * 6, jx = ix + k % 3 - 1, jy = iy + (k / 3 | 0) % 3 - 1, jz = iz + (k / 9 | 0) - 1;
-    if (STARS[o + 3] && (jx !== sysX || jy !== sysY || jz !== sysZ)) see(STARS[o], STARS[o + 1], STARS[o + 2], STARS[o + 3], jx || jy || jz ? nameOf(jx, jy, jz, 9) + ', ' + KIND[STARS[o + 5]] : 'The home sun', false, 2, jx, jy, jz);
+    if (STARS[o + 3] && (jx !== sysX || jy !== sysY || jz !== sysZ)) see(STARS[o], STARS[o + 1], STARS[o + 2], STARS[o + 3], jx || jy || jz ? nameOf(jx, jy, jz, 9) + ', ' + starKind(jx, jy, jz, STARS[o + 5], STARS[o + 4]) : 'The home sun', false, 2, jx, jy, jz);
   }
   TGT[0] = 0;
   for (let i = 0; i < nGL; i++) {
