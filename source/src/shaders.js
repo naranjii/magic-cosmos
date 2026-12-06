@@ -224,7 +224,8 @@ struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: v
   sr0: vec4f, sr1: vec4f, sr2: vec4f, sa: vec4f, pl: vec4f, pl2: vec4f, wt: vec4f, pl3: vec4f, bn: vec4f, bd: array<vec4f, 96>,
   gy: array<vec4f, 8>, fl: array<vec4f, 64>, an: array<vec4f, 25>, gn: vec4f, gx: array<vec4f, 48>, nb: array<vec4f, 8>, wc: vec4f };
 // gn: how many galaxies are in gx, how thick the camera's galaxy is where it is (1 at home), how bright galaxies are.
-// gx: three vec4 per galaxy: centre from the camera (star cells) and radius; normal of its disc and kind + 4 tint;
+// gx: three vec4 per galaxy: centre from the camera (star cells) and radius; normal of its disc and kind + 4 tint
+// + 16 shape (0 plain, 1 barred, 2 ring, 3 lenticular, 4 dwarf, 5 merging);
 // arms, twist, phase of the arms, brightness (see galaxyOf in space.js)
 // an: the land animals of the camera's planet, four vec4 for each of up to six kinds (bn.w holds 32 times their
 // number, plus the number of kinds in fl): body length, body radius, leg length, head radius; neck length, how far the
@@ -837,18 +838,40 @@ fn stars(rd: vec3f, N: f32, px: f32) -> vec3f {
 // ---- galaxies: the same density as galD in space.js (star cells, in the galaxy's own frame: y up from its disc)
 const GTN = array<vec3f, 3>(vec3f(1., .74, .46), vec3f(.58, .74, 1.), vec3f(1., .6, .82));
 fn armK(q: vec3f, R: f32, C: vec4f, sh: f32) -> f32 { let r = length(q.xz); return .5 + .5 * cos(C.x * (atan2(q.z, q.x) - C.y * log(1. + r / (.05 * R))) - C.z - sh); }
-fn galD(q: vec3f, R: f32, ty: f32, C: vec4f) -> f32 {
+fn galD(q: vec3f, R: f32, ty: f32, C: vec4f, sh: f32) -> f32 {
   let r = length(q.xz);
   if (ty > 1.5 && ty < 2.5) { return 1.8 * exp(-sqrt(r * r + q.y * q.y * 2.6) / (.17 * R)); }
-  let disc = exp(-r / (.3 * R)) * exp(-abs(q.y) / (.02 * R + .012 * r)) * ss(1.3 * R, .85 * R, r);
+  var disc = exp(-r / (.3 * R)) * exp(-abs(q.y) / (.02 * R + .012 * r)) * ss(1.3 * R, .85 * R, r);
   var arm = .5 + .5 * sin(q.x * 7. / R + C.z) * sin(q.z * 5. / R + 2. * C.z);
-  if (ty < 1.5) { arm = pow(armK(q, R, C, 0.), 3.); }
-  return disc * (.15 + .85 * arm) * 1.6 + select(.8, 2.5, ty < 1.5) * exp(-(r * r + q.y * q.y * 2.) / (.01 * R * R));
+  let ak = armK(q, R, C, 0.);
+  if (ty < 1.5) { arm = ak * ak * ak; }
+  var d = 0.;
+  if (sh > 2.5 && sh < 3.5) { arm = 1.; }
+  if (sh > .5 && sh < 1.5) { disc *= .3 + .7 * ss(.2 * R, .4 * R, r); }
+  // (a ring: the disc faint, its light gathered into a ring six tenths out)
+  if (sh > 1.5 && sh < 2.5) { arm = .4; disc *= .4; let u = (r - .62 * R) / (.06 * R); d += 1.5 * exp(-u * u) * exp(-abs(q.y) / (.015 * R)); }
+  d += disc * (.15 + .85 * arm) * 1.6 + select(.8, 2.5, ty < 1.5) * exp(-(r * r + q.y * q.y * 2.) / (.01 * R * R));
+  // (a bar of old stars whose ends meet the arms)
+  if (sh > .5 && sh < 1.5) {
+    let a = C.z / C.x + C.y * 1.946; let u = (q.x * cos(a) + q.z * sin(a)) / (.33 * R); let v = (q.z * cos(a) - q.x * sin(a)) / (.07 * R); let w = q.y / (.04 * R);
+    let b = 1. - u * u - v * v - w * w; if (b > 0.) { d += 4. * b * b; }
+  }
+  // (merging: two long tails, the heart of the other galaxy off to one side)
+  if (sh > 4.5) {
+    let k = pow(ak, 8.); let cq = q - vec3f(.55, .05, .3) * R; let c2 = dot(cq, cq) / (R * R);
+    d += 1.2 * k * exp(-r / (.9 * R)) * ss(.5 * R, .9 * R, r) * ss(2.3 * R, 1.6 * R, r) * exp(-abs(q.y) / (.03 * R));
+    d += 4. * exp(-c2 / .006) + .8 * exp(-c2 / .04) * exp(-abs(cq.y) / (.03 * R));
+  }
+  return d;
 }
 // the colour of its light: a gold core, the arms in the galaxy's tint, rose knots of young stars along the arms
-fn galC(q: vec3f, R: f32, ty: f32, tint: i32, C: vec4f) -> vec3f {
+fn galC(q: vec3f, R: f32, ty: f32, tint: i32, C: vec4f, sh: f32) -> vec3f {
   let r = length(q.xz) / R; var c = mix(vec3f(1., .8, .55), GTN[tint], ss(.04, .3, r));
+  // (a ring blue with young stars and pink knots; a lenticular disc all old gold light)
+  if (sh > 1.5 && sh < 2.5) { let k = exp(-pow((r - .62) / .08, 2.)); c = mix(c, vec3f(.55, .72, 1.) * 1.3, k * .85); if (k > .1) { c += vec3f(1.2, .3, .6) * k * ss(.6, .8, vN(q * (40. / R))) * 2.; } return c; }
+  if (sh > 2.5 && sh < 3.5) { return mix(vec3f(1., .8, .55), vec3f(1., .86, .66), ss(.04, .5, r)); }
   if (ty < 1.5) { let ak = armK(q, R, C, 0.); c = mix(c, vec3f(.55, .72, 1.) * 1.3, ak * ak * ak * ss(.12, .4, r) * .75); let a = pow(ak, 12.); if (a > .02) { c += vec3f(1.2, .3, .6) * a * ss(.6, .8, vN(q * (40. / R))) * 2.; } }
+  if (sh > 4.5) { let cq = q / R - vec3f(.55, .05, .3); c = mix(c, vec3f(1., .8, .55), exp(-dot(cq, cq) / .02)); }
   return c;
 }
 // dust lanes on the inner edge of the arms
@@ -859,8 +882,8 @@ fn galDust(q: vec3f, R: f32, C: vec4f) -> f32 {
   return k * (.5 + vN(q * (60. / R)));
 }
 // a galaxy the camera is in or near: its light marched along the ray through its disc
-fn galMarch(lo: vec3f, ld: vec3f, R: f32, ty: f32, tint: i32, C: vec4f, jit: f32) -> vec3f {
-  let b = dot(lo, ld); let rr = 1.4 * R; let dsc = b * b - (dot(lo, lo) - rr * rr);
+fn galMarch(lo: vec3f, ld: vec3f, R: f32, ty: f32, tint: i32, C: vec4f, sh: f32, jit: f32) -> vec3f {
+  let b = dot(lo, ld); let rr = select(1.4, 2.4, sh > 4.5) * R; let dsc = b * b - (dot(lo, lo) - rr * rr);
   if (dsc <= 0.) { return vec3f(0.); }
   var t0 = max(-b - sqrt(dsc), 0.); var t1 = -b + sqrt(dsc);
   let H = select(.16, .55, ty > 1.5 && ty < 2.5) * R;
@@ -870,8 +893,8 @@ fn galMarch(lo: vec3f, ld: vec3f, R: f32, ty: f32, tint: i32, C: vec4f, jit: f32
   let dt = (t1 - t0) / 32.; var T = 1.; var L = vec3f(0.);
   for (var k = 0; k < 32 + zi(); k++) {
     let q = lo + ld * (t0 + (f32(k) + jit) * dt);
-    L += galC(q, R, ty, tint, C) * galD(q, R, ty, C) * T * dt;
-    if (ty < 1.5) { T *= exp(-galDust(q, R, C) * dt); }
+    L += galC(q, R, ty, tint, C, sh) * galD(q, R, ty, C, sh) * T * dt;
+    if (ty < 1.5 && (sh < 1.5 || sh > 3.5)) { T *= exp(-galDust(q, R, C) * dt); }
   }
   // (the nearer the heart of the galaxy the camera is, the more the light along a ray through the heart is pressed
   // down: from a system deep in the bulge, or beside the black hole, a glow and not a white-out)
@@ -882,18 +905,18 @@ fn galaxies(rd: vec3f, px: f32) -> vec3f {
   var c = vec3f(0.); let n = i32(g.gn.x); let jit = fract(sin(dot(rd, vec3f(12.9898, 78.233, 37.719))) * 43758.5453);
   for (var i = 0; i < n; i++) {
     let A = g.gx[i * 3]; let B = g.gx[i * 3 + 1]; let C = g.gx[i * 3 + 2];
-    let ty = B.w % 4.; let tint = i32(B.w / 4.); let R = A.w; let nn = B.xyz;
+    let ty = B.w % 4.; let tint = i32(B.w / 4.) % 4; let sh = floor(B.w / 16.); let R = A.w; let nn = B.xyz;
     let ax = select(vec3f(1., 0., 0.), vec3f(0., 1., 0.), abs(nn.y) < .9); let t1 = normalize(cross(ax, nn)); let t2 = cross(nn, t1);
     let o = -A.xyz; let d = length(o);
     let lo = vec3f(dot(o, t1), dot(o, nn), dot(o, t2)); let ld = vec3f(dot(rd, t1), dot(rd, nn), dot(rd, t2));
-    if (d < 3. * R) { c += galMarch(lo, ld, R, ty, tint, C, jit) * C.w; continue; }
+    if (d < 3. * R) { c += galMarch(lo, ld, R, ty, tint, C, sh, jit) * C.w; continue; }
     let ca = dot(rd, A.xyz) / d; let ar = R / d;
     if (ar < px * 3.) { let s = max(ar * .5, px); c += GTN[tint] * C.w * .25 * R * (ar * ar) / (s * s) * exp(-2. * (1. - ca) / (s * s)); continue; }
-    if (ca < cos(min(ar * 1.5, 1.5))) { continue; }
+    if (ca < cos(min(ar * select(1.5, 2.5, sh > 4.5), 1.5))) { continue; }
     var L = vec3f(0.);
     if (abs(ld.y) > 1e-4) {
       let t = -lo.y / ld.y;
-      if (t > 0.) { let q = lo + ld * t; let r = length(q.xz); L += galC(q, R, ty, tint, C) * galD(vec3f(q.x, 0., q.z), R, ty, C) * min(2. * (.02 * R + .012 * r) / abs(ld.y), 2. * R); }
+      if (t > 0.) { let q = lo + ld * t; let r = length(q.xz); L += galC(q, R, ty, tint, C, sh) * galD(vec3f(q.x, 0., q.z), R, ty, C, sh) * min(2. * (.02 * R + .012 * r) / abs(ld.y), 2. * R); }
     }
     // its bulge (all of an elliptical) as a ball of light
     let bb = length(o - rd * dot(o, rd));

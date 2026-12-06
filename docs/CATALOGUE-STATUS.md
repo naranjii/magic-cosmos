@@ -70,6 +70,18 @@ Added after everything else, so no body that was there before changes name or nu
 
 Near each one the light really bends (the same code as the black holes at the galaxies' hearts): the sky behind is twisted round a black shadow, the far side of the disc shows over and under it. Nothing comes nearer than three horizons. The scan card gives its kind, horizon, mass, disc, what it feeds on, its partner, its jets. Of some 1,370 systems round home: about 44 feeding on their star (27 of all the holes with jets), 43 wanderers and 15 pairs.
 
+### Galaxy shapes (6 shapes on the 3 kinds)
+
+| Shape | Of | How it shows |
+| --- | --- | --- |
+| barred spiral | three in ten spirals, and the home galaxy | a bar of old stars across the heart, the inner disc fainter round it, two arms (home keeps its four) from its ends; "the bar" is a place in it |
+| ring galaxy | one in twelve spirals | the disc faint, its light gathered in a blue ring six tenths out, knotted pink with young stars, round a gold heart; "the ring" is a place in it |
+| lenticular | one in seven spirals | a smooth disc of old gold light with a large bulge: no arms, no dust lanes, no young stars |
+| merging spiral | 3 in 100 spirals out in the threads, up to 18 in 100 in the clusters | its arms drawn out into two long tails reaching twice its radius, and the gold heart of the other galaxy beside its own; "a tidal tail" is a place in it |
+| dwarf elliptical, dwarf irregular | three in ten ellipticals, nearly half the irregulars | a third the size |
+
+The shape follows from hash keys of its own, so no galaxy moved, changed kind or was renamed; the stars inside a galaxy follow its new shape (home's are unchanged: the bar ends well short of home). Labels, the far map, the System tab and where-you-are say the shape. Within 30 web cells of home: about 6,400 barred spirals, 10,000 plain spirals, 3,000 lenticulars, 1,700 rings, 1,200 merging spirals, 2,100 irregulars, 1,800 dwarf irregulars, 290 ellipticals and 120 dwarf ellipticals.
+
 ### Already in the game before the brief
 
 Comets (and sungrazers broken up by their star), rogue worlds, wormholes, supernova remnants, seven kinds of nebula, four kinds of moon, spiral, elliptical and irregular galaxies with a black hole at the centre, galaxy clusters, the cosmic web with its threads, superclusters and voids, ruins and derelict ships.
@@ -77,10 +89,9 @@ Comets (and sungrazers broken up by their star), rogue worlds, wormholes, supern
 ## Next, in order
 
 1. **Minor bodies, the rest**: single named asteroids, binary and contact-binary asteroids, centaurs, comet swarms.
-2. **Galaxy shapes**: barred, ring, lenticular, dwarf and merging galaxies, as modifiers of the three there are.
-3. **Nebulae**: planetary nebulae and Wolf-Rayet shells round their stars, Bok globules, bubbles.
-4. **Happenings**: supernovae seen from afar, tidal disruption, gravitational lensing, bursts.
-5. **Moons**: cryovolcanic, captured and shepherd moons, binary moons.
+2. **Nebulae**: planetary nebulae and Wolf-Rayet shells round their stars, Bok globules, bubbles.
+3. **Happenings**: supernovae seen from afar, tidal disruption, gravitational lensing, bursts.
+4. **Moons**: cryovolcanic, captured and shepherd moons, binary moons.
 
 ## Left out on purpose, for now
 

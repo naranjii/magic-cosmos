@@ -54,10 +54,11 @@ const webF = (a, b, c) => {
   return min(1, Math.pow(r1 * r2, 2.2) * (0.15 + 1.4 * sqrt(webB(a, b, c))));
 };
 // the galaxy of web cell (a, b, c) into G (16 numbers): centre (star cells), radius, kind (0: none), normal of its disc,
-// arms, twist, phase of the arms, tint (0 gold, 1 blue, 2 rose), brightness, field
+// arms, twist, phase of the arms, tint (0 gold, 1 blue, 2 rose), brightness, field, shape (0 plain, 1 barred, 2 ring,
+// 3 lenticular, 4 dwarf, 5 merging; drawn by galD here and in the sky shader alike)
 function galaxyOf(a, b, c, G) {
   if (!a && !b && !c) {
-    G[0] = HGC[0]; G[1] = HGC[1]; G[2] = HGC[2]; G[3] = 3200; G[4] = 1; G[5] = 0; G[6] = 1; G[7] = 0; G[8] = 4; G[9] = 2.3; G[10] = HPH; G[11] = 1; G[12] = 1; G[13] = 1;
+    G[0] = HGC[0]; G[1] = HGC[1]; G[2] = HGC[2]; G[3] = 3200; G[4] = 1; G[5] = 0; G[6] = 1; G[7] = 0; G[8] = 4; G[9] = 2.3; G[10] = HPH; G[11] = 1; G[12] = 1; G[13] = 1; G[14] = 1;
     return G;
   }
   const f = webF(a, b, c), h = (k) => hash3(a, b, c, 40 + k);
@@ -69,6 +70,18 @@ function galaxyOf(a, b, c, G) {
   // a tilt anywhere on the sphere
   const zz = 2 * h(6) - 1, ph = h(7) * TAU, s = sqrt(1 - zz * zz); G[5] = s * cos(ph); G[6] = zz; G[7] = s * sin(ph);
   G[8] = 2 + ((h(8) * 3) | 0); G[9] = 1.5 + 1.6 * h(9); G[10] = h(10) * TAU; G[11] = ty === 2 ? 0 : ty === 3 ? 1 : (h(11) * 2.2) | 0; G[12] = 0.6 + 0.8 * h(12);
+  // its shape, from keys of its own so nothing above changes: a spiral may be barred (two arms from the ends of a bar
+  // of old stars), a ring (a blue ring of young stars round a faint disc), lenticular (a smooth gold disc, no arms or
+  // dust) or, most often where galaxies crowd, caught up with another (a second heart, two long tails flung out); an
+  // elliptical or an irregular may be a dwarf (a third the size, fainter)
+  let sh = 0;
+  if (ty === 1) { if (h(14) < 0.03 + 0.15 * f) sh = 5; else { const s = h(13); sh = s < 0.3 ? 1 : s < 0.38 ? 2 : s < 0.52 ? 3 : 0; } }
+  else if (h(13) < (ty === 2 ? 0.3 : 0.45)) sh = 4;
+  G[14] = sh;
+  if (sh === 1 || sh === 5) G[8] = 2;
+  if (sh === 5) G[9] = 3.2;
+  if (sh === 3) G[11] = 0;
+  if (sh === 4) { G[3] *= 0.3; G[12] *= 5; } // (light is summed along the ray, so a third the depth is made up for, and a little more)
   return G;
 }
 // the frame of a galaxy's disc: t1, n, t2 (from its normal)
@@ -80,13 +93,30 @@ function galFrame(G, F9) {
   return F9;
 }
 // density of galaxy G at a point given in its own frame (x, z across the disc, y up from it), in star cells
-function galD(x, y, z, G) {
+function galD(x, y, z, G, sh = G[14]) {
   const R = G[3], ty = G[4], r = hypot(x, z);
   if (ty === 2) return 1.8 * Math.exp(-sqrt(r * r + y * y * 2.6) / (0.17 * R));
-  const t = clamp((1.3 * R - r) / (0.45 * R), 0, 1), disc = Math.exp(-r / (0.3 * R)) * Math.exp(-abs(y) / (0.02 * R + 0.012 * r)) * t * t * (3 - 2 * t);
-  const arm = ty === 1 ? Math.pow(0.5 + 0.5 * cos(G[8] * (atan2(z, x) - G[9] * Math.log(1 + r / (0.05 * R))) - G[10]), 3)
-    : 0.5 + 0.5 * sin(x * 7 / R + G[10]) * sin(z * 5 / R + 2 * G[10]);
-  return disc * (0.15 + 0.85 * arm) * 1.6 + (ty === 1 ? 2.5 : 0.8) * Math.exp(-(r * r + y * y * 2) / (0.01 * R * R));
+  const t = clamp((1.3 * R - r) / (0.45 * R), 0, 1); let disc = Math.exp(-r / (0.3 * R)) * Math.exp(-abs(y) / (0.02 * R + 0.012 * r)) * t * t * (3 - 2 * t);
+  const ak = 0.5 + 0.5 * cos(G[8] * (atan2(z, x) - G[9] * Math.log(1 + r / (0.05 * R))) - G[10]);
+  let arm = ty === 1 ? ak * ak * ak : 0.5 + 0.5 * sin(x * 7 / R + G[10]) * sin(z * 5 / R + 2 * G[10]), d = 0;
+  if (sh === 3) arm = 1;
+  if (sh === 1) disc *= 0.3 + 0.7 * sstep(0.2 * R, 0.4 * R, r);
+  // (a ring: the disc faint, its light gathered into a ring six tenths out)
+  if (sh === 2) { arm = 0.4; disc *= 0.4; const u = (r - 0.62 * R) / (0.06 * R); d += 1.5 * Math.exp(-u * u) * Math.exp(-abs(y) / (0.015 * R)); }
+  d += disc * (0.15 + 0.85 * arm) * 1.6 + (ty === 1 ? 2.5 : 0.8) * Math.exp(-(r * r + y * y * 2) / (0.01 * R * R));
+  // (a bar: an ellipsoid of old stars whose ends meet the arms, nothing at all outside it, so home, out on an arm of a
+  // barred spiral, has the stars it always had)
+  if (sh === 1) {
+    const a = G[10] / G[8] + G[9] * 1.946, u = (x * cos(a) + z * sin(a)) / (0.33 * R), v = (z * cos(a) - x * sin(a)) / (0.07 * R), w = y / (0.04 * R), b = 1 - u * u - v * v - w * w;
+    if (b > 0) d += 4 * b * b;
+  }
+  // (merging: the arms drawn out into two long tails, and the heart of the other galaxy off to one side)
+  if (sh === 5) {
+    const k = ak * ak * ak * ak * ak * ak * ak * ak, cx = x - 0.55 * R, cy = y - 0.05 * R, cz = z - 0.3 * R, c2 = (cx * cx + cy * cy + cz * cz) / (R * R);
+    d += 1.2 * k * Math.exp(-r / (0.9 * R)) * sstep(0.5 * R, 0.9 * R, r) * (1 - sstep(1.6 * R, 2.3 * R, r)) * Math.exp(-abs(y) / (0.03 * R));
+    d += 4 * Math.exp(-c2 / 0.006) + 0.8 * Math.exp(-c2 / 0.04) * Math.exp(-abs(cy) / (0.03 * R));
+  }
+  return d;
 }
 // the home galaxy's arms are turned so that home is on one; DHOME: its density there (star odds 0.65, as before)
 const HPH = (() => { const x = -HGC[2], z = -HGC[0], r = hypot(x, z); return 4 * (atan2(z, x) - 2.3 * Math.log(1 + r / 160)); })();
@@ -114,18 +144,25 @@ function regionOf(x, y, z) {
   const d = densAt(x, y, z), G = GT;
   if (!G[4] || d < 1e-4) return 'between the galaxies';
   const r = hypot(GSC[0], GSC[2]) / G[3];
-  if (G[4] === 2) return r < 0.2 ? 'the heart of an elliptical galaxy' : 'an elliptical galaxy';
+  if (G[4] === 2) return r < 0.2 ? 'the heart of ' + aGal(G[4], G[14]) : aGal(G[4], G[14]);
   if (r < 0.12) return 'the core';
+  if (G[14] === 1 && abs(GSC[1]) < 0.04 * G[3]) { const a = G[10] / G[8] + G[9] * 1.946, u = (GSC[0] * cos(a) + GSC[2] * sin(a)) / (0.33 * G[3]), v = (GSC[2] * cos(a) - GSC[0] * sin(a)) / (0.07 * G[3]); if (u * u + v * v < 1) return 'the bar'; }
+  if (G[14] === 5 && r > 1) return 'a tidal tail';
+  if (G[14] === 2 && abs(r - 0.62) < 0.1) return 'the ring';
   if (r > 0.95) return 'the rim';
-  if (G[4] === 3) return 'an irregular galaxy';
+  if (G[4] === 3) return aGal(G[4], G[14]);
+  if (G[14] === 2 || G[14] === 3) return 'the disc';
   const arm = Math.pow(0.5 + 0.5 * cos(G[8] * (atan2(GSC[2], GSC[0]) - G[9] * Math.log(1 + r * G[3] / (0.05 * G[3]))) - G[10]), 3);
   return arm > 0.45 ? 'a spiral arm' : 'between the arms';
 }
 const galName = (a, b, c) => !a && !b && !c ? 'the home galaxy' : nameOf(a, b, c, 3) + ' galaxy';
 const GKIND = ['', 'spiral', 'elliptical', 'irregular'];
+// what kind of galaxy, with its shape: 'barred spiral', 'dwarf elliptical'; aGal: with 'a' or 'an' and 'galaxy'
+const galKind = (ty, sh) => ty === 1 ? ['spiral', 'barred spiral', 'ring', 'lenticular', 'spiral', 'merging spiral'][sh] : (sh === 4 ? 'dwarf ' : '') + GKIND[ty];
+const aGal = (ty, sh) => { const k = galKind(ty, sh); return (/^[aeiou]/.test(k) ? 'an ' : 'a ') + k + ' galaxy'; };
 // GL: up to 16 galaxies drawn in the sky, the camera's own (or nearest) first: per galaxy its centre (star cells,
-// double), radius, kind, normal, arms, twist, phase, tint, brightness, and its web cell
-const GL = new Float64Array(16 * 16), GG = new Float64Array(16); let nGL = 0, glA = NaN, glB = 0, glC = 0, glIn = 1;
+// double), radius, kind, normal, arms, twist, phase, tint, brightness, and its web cell; GLS: the shape of each
+const GL = new Float64Array(16 * 16), GLS = new Uint8Array(16), GG = new Float64Array(16); let nGL = 0, glA = NaN, glB = 0, glC = 0, glIn = 1;
 function galList() {
   const cx = CAMU[0] / SYS, cy = CAMU[1] / SYS, cz = CAMU[2] / SYS, a0 = round(cx / GW), b0 = round(cy / GW), c0 = round(cz / GW);
   glIn = min(2, densAt(cx, cy, cz) / DHOME);
@@ -138,7 +175,7 @@ function galList() {
     cand.push([a || b || c ? GG[3] / max(d, 1) : 1e9, a0 + a, b0 + b, c0 + c]);
   }
   cand.sort((p, q) => q[0] - p[0]);
-  for (const [, a, b, c] of cand.slice(0, 16)) { galaxyOf(a, b, c, GG); for (let k = 0; k < 13; k++) GL[nGL * 16 + k] = GG[k]; GL[nGL * 16 + 13] = a; GL[nGL * 16 + 14] = b; GL[nGL * 16 + 15] = c; nGL++; }
+  for (const [, a, b, c] of cand.slice(0, 16)) { galaxyOf(a, b, c, GG); for (let k = 0; k < 13; k++) GL[nGL * 16 + k] = GG[k]; GL[nGL * 16 + 13] = a; GL[nGL * 16 + 14] = b; GL[nGL * 16 + 15] = c; GLS[nGL] = GG[14]; nGL++; }
 }
 // ---------------------------------------------------------------- nebulae (Goal IX)
 // Space is cut into nebula cells NBC star cells wide (240 light-years); one may hold a cloud of gas, with odds set by
@@ -804,7 +841,7 @@ function spaceUniforms(m) {
   for (let i = 0; i < nGL; i++) {
     const q = i * 16, k = 872 + i * 12;
     m[k] = GL[q] - CAMU[0] / SYS; m[k + 1] = GL[q + 1] - CAMU[1] / SYS; m[k + 2] = GL[q + 2] - CAMU[2] / SYS; m[k + 3] = GL[q + 3];
-    m[k + 4] = GL[q + 5]; m[k + 5] = GL[q + 6]; m[k + 6] = GL[q + 7]; m[k + 7] = GL[q + 4] + 4 * GL[q + 11];
+    m[k + 4] = GL[q + 5]; m[k + 5] = GL[q + 6]; m[k + 6] = GL[q + 7]; m[k + 7] = GL[q + 4] + 4 * GL[q + 11] + 16 * GLS[i];
     m[k + 8] = GL[q + 8]; m[k + 9] = GL[q + 9]; m[k + 10] = GL[q + 10]; m[k + 11] = GL[q + 12];
   }
   m[92] = n; m[93] = bound >= 0 ? ISLE[bound] : 0; m[94] = bound >= 0 ? weather(o) : 0;
@@ -947,7 +984,7 @@ function label() {
     // the black hole at its heart, when near enough to make out
     if (gd < 3 * GL[q + 3]) see(GL[q] * SYS, GL[q + 1] * SYS, GL[q + 2] * SYS, max(0.004 * GL[q + 3] * SYS, gd * SYS * 0.004), 'The black hole at the heart of ' + galName(a, b, c), false, 6, a, b, c);
     if (gd < 1.3 * GL[q + 3]) continue;
-    see(GL[q] * SYS, GL[q + 1] * SYS, GL[q + 2] * SYS, GL[q + 3] * SYS * 0.5, galName(a, b, c).replace(/^t/, 'T') + ', ' + GKIND[GL[q + 4]], false, 4, a, b, c);
+    see(GL[q] * SYS, GL[q + 1] * SYS, GL[q + 2] * SYS, GL[q + 3] * SYS * 0.5, galName(a, b, c).replace(/^t/, 'T') + ', ' + galKind(GL[q + 4], GLS[i]), false, 4, a, b, c);
   }
   for (let i = 0; i < nNB; i++) {
     const q = i * 8, a = NBI[i * 3], b = NBI[i * 3 + 1], c = NBI[i * 3 + 2];

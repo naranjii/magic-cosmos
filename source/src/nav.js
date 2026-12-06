@@ -540,15 +540,15 @@ function buildGal(cx, cy, cz) {
   const key = best ? ba + ',' + bb + ',' + bc : '';
   if (key === mgKey) return false;
   mgKey = key; nGP = 0; if (!best) return true;
-  galaxyOf(ba, bb, bc, GG); for (let k = 0; k < 13; k++) MG[k] = GG[k]; MG[13] = ba; MG[14] = bb; MG[15] = bc;
+  galaxyOf(ba, bb, bc, GG); for (let k = 0; k < 13; k++) MG[k] = GG[k]; MG[13] = ba; MG[14] = bb; MG[15] = bc; const sh = GG[14];
   galFrame(MG, MF9); mgName = galName(ba, bb, bc);
-  const R = MG[3], ell = MG[4] === 2;
+  const R = MG[3], ell = MG[4] === 2, W = sh === 5 ? 4.8 : 2.8;
   for (let j = 0; j < 90000 && nGP < GN; j++) {
-    const x = (lhash(j, 1, 1 << 30, 601) - 0.5) * 2.8 * R, z = (lhash(j, 2, 1 << 30, 602) - 0.5) * 2.8 * R, y = (lhash(j, 3, 1 << 30, 603) - 0.5) * (ell ? 1.6 : 0.16) * R;
-    const D = galD(x, y, z, MG); if (lhash(j, 4, 1 << 30, 604) * 1.4 > D) continue;
+    const x = (lhash(j, 1, 1 << 30, 601) - 0.5) * W * R, z = (lhash(j, 2, 1 << 30, 602) - 0.5) * W * R, y = (lhash(j, 3, 1 << 30, 603) - 0.5) * (ell ? 1.6 : 0.16) * R;
+    const D = galD(x, y, z, MG, sh); if (lhash(j, 4, 1 << 30, 604) * 1.4 > D) continue;
     const q = nGP * 4, r = hypot(x, z) / R;
     GP[q] = MF9[0] * x + MF9[3] * y + MF9[6] * z; GP[q + 1] = MF9[1] * x + MF9[4] * y + MF9[7] * z; GP[q + 2] = MF9[2] * x + MF9[5] * y + MF9[8] * z;
-    const arm = MG[4] === 1 ? Math.pow(0.5 + 0.5 * cos(MG[8] * (atan2(z, x) - MG[9] * Math.log(1 + r * 20)) - MG[10]), 3) : 0;
+    const arm = MG[4] === 1 && sh !== 3 ? Math.pow(0.5 + 0.5 * cos(MG[8] * (atan2(z, x) - MG[9] * Math.log(1 + r * 20)) - MG[10]), 3) : 0;
     GP[q + 3] = r < 0.1 || ell ? 0 : arm > 0.7 && lhash(j, 5, 1 << 30, 605) < 0.15 ? 2 : arm > 0.35 ? 1 : 3; nGP++;
   }
   return true;
@@ -593,14 +593,14 @@ function buildNeb(cx, cy, cz) {
 }
 // the galaxies around: every galaxy within ten web cells of web cell (wa, wb, wc), and the threads between near
 // neighbours
-const WR = 10, WG = new Float32Array(21 * 21 * 21 * 6), WC = new Int32Array(21 * 21 * 21 * 3), WL = new Int32Array(21 * 21 * 21 * 4), WI = new Int32Array(21 * 21 * 21);
+const WR = 10, WG = new Float32Array(21 * 21 * 21 * 6), WGS = new Uint8Array(21 * 21 * 21), WC = new Int32Array(21 * 21 * 21 * 3), WL = new Int32Array(21 * 21 * 21 * 4), WI = new Int32Array(21 * 21 * 21);
 let nWG = 0, nWL = 0, wa = 0, wb = 0, wc = 0;
 function buildWeb(cx, cy, cz) {
   wa = round(cx / GW); wb = round(cy / GW); wc = round(cz / GW);
   nWG = 0; nWL = 0; WI.fill(-1);
   for (let c = -WR; c <= WR; c++) for (let b = -WR; b <= WR; b++) for (let a = -WR; a <= WR; a++) {
     galaxyOf(wa + a, wb + b, wc + c, GG); if (!GG[4]) continue;
-    const q = nWG * 6; WG[q] = GG[0] - wa * GW; WG[q + 1] = GG[1] - wb * GW; WG[q + 2] = GG[2] - wc * GW; WG[q + 3] = GG[3]; WG[q + 4] = GG[4]; WG[q + 5] = GG[11];
+    const q = nWG * 6; WG[q] = GG[0] - wa * GW; WG[q + 1] = GG[1] - wb * GW; WG[q + 2] = GG[2] - wc * GW; WG[q + 3] = GG[3]; WG[q + 4] = GG[4]; WG[q + 5] = GG[11]; WGS[nWG] = GG[14];
     WC[nWG * 3] = wa + a; WC[nWG * 3 + 1] = wb + b; WC[nWG * 3 + 2] = wc + c; WI[a + WR + 21 * (b + WR + 21 * (c + WR))] = nWG; nWG++;
   }
   // threads: each galaxy to its two nearest within 1.9 web cells (they are looked for in the cells next to its own)
@@ -842,7 +842,7 @@ function drawMap(a) {
       mapPick(selM, sel); const far = pickFar();
       if (selM === 0) { const c = sel * 3, x = MC[c], y = MC[c + 1], z = MC[c + 2], here0 = x === sysX && y === sysY && z === sysZ; selTxt = (x || y || z ? nameOf(x, y, z, 9) : 'The home sun') + ', ' + starKind(x, y, z, MS[sel * 5 + 4], MS[sel * 5 + 3]) + (here0 ? ' · this system' : ' · ' + far + ' · click to travel'); }
       if (selM === 1) selTxt = regionOf(round(PO[0] + PA[0]), round(PO[1] + PA[1]), round(PO[2] + PA[2])) + ' of ' + mgName + ' · ' + far + ' · click to travel';
-      if (selM === 2) { const q = sel * 6, c = sel * 3; selTxt = galName(WC[c], WC[c + 1], WC[c + 2]).replace(/^t/, 'T') + ', ' + GKIND[WG[q + 4]] + ' · ' + far + ' · click to travel'; }
+      if (selM === 2) { const q = sel * 6, c = sel * 3; selTxt = galName(WC[c], WC[c + 1], WC[c + 2]).replace(/^t/, 'T') + ', ' + galKind(WG[q + 4], WGS[sel]) + ' · ' + far + ' · click to travel'; }
       if (selM === 4) { const q = sel * 6, c = sel * 3; selTxt = nebName(MNC[c], MNC[c + 1], MNC[c + 2], MNB[q + 4]).replace(/^./, (x) => x.toUpperCase()) + ' · ' + far + ' · click to travel'; }
       if (selM === 3) selTxt = (GWP[sel * 4 + 3] > 0.75 ? 'A supercluster' : 'A thread of galaxies') + ' · ' + far + ' · click to travel';
       if (selM === 6) { const w = nsSys[sel]; selTxt = w.n + ', ' + w.kd + ' of ' + nsN.split(',')[0] + ' · ' + far + (w.g ? ' · click to travel there' : ' · click to travel there and land'); }
@@ -883,7 +883,7 @@ function openMap() {
   here(); galList(); nebList(); for (let j = 0; j < 3; j++) MCM[j] = CAMU[j] / SYS;
   const cx = round(MCM[0]), cy = round(MCM[1]), cz = round(MCM[2]), G = nGL ? GL : null;
   const wB = webB(round(cx / GW), round(cy / GW), round(cz / GW)), onW = wB < 0.02 ? 'at the edge of a great void' : wB < 0.3 ? 'on a wall of galaxies' : wB < 0.75 ? 'on a thread of the cosmic web' : 'in a supercluster';
-  mapWhere = mapYou = (glIn > 0.01 && G ? `you are in ${regionOf(cx, cy, cz)} of ${galName(G[13], G[14], G[15])}, ${GKIND[G[4]] === 'elliptical' ? 'an' : 'a'} ${GKIND[G[4]]} galaxy` : 'you are between the galaxies') + ', ' + onW;
+  mapWhere = mapYou = (glIn > 0.01 && G ? `you are in ${regionOf(cx, cy, cz)} of ${galName(G[13], G[14], G[15])}, ${aGal(G[4], GLS[0])}` : 'you are between the galaxies') + ', ' + onW;
   // (the map opens on where it was left if it had not yet closed all the way, else on the camera, looking the way
   // the camera looks in space and the same way round, so what is ahead in the view is ahead on the map)
   mapOn = true; body.classList.add('mp'); release(); if (mapK < 0.05) { lD = Math.log(0.05); { const cp = cos(F[PIT]); toU(cp * sin(F[YAW]), sin(F[PIT]), -cp * cos(F[YAW])); myaw = atan2(DIRU[0], DIRU[2]); mpit = clamp(Math.asin(clamp(DIRU[1], -1, 1)), -1.55, 1.55); } for (let j = 0; j < 6; j++) MPV[j] = MCM[j % 3]; } mapZ = 30; sel = -1;
