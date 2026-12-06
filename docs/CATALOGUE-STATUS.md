@@ -37,13 +37,25 @@ Worlds of gas with no ground: the camera cannot enter them, and travel stops fou
 
 Giants are added after every other body of a system, so no world, comet or wreck that was there before changes its name or number. A system that already holds sixteen bodies gets none (about one in fourteen).
 
+### Belts (5 classes)
+
+Kept apart from the bodies: a belt has no number and nothing to land on or bump into, so nothing else in a system changed. The sky draws it as a ring of dust round the star, in the plane the worlds circle in, lit by the star and brightest looking back towards it, with gaps and clumps; from within, as a field of rocks (one to a cell of a grid walked along each ray), lumpy, turning, the far ones glinting. Named on the star's card and when the camera enters one. Of some 850 systems round home: about 300 asteroid belts, 280 Kuiper belts and 110 debris discs.
+
+| Class | Where | How it shows |
+| --- | --- | --- |
+| silicate, carbonaceous, metallic asteroid belt | in half the systems, past the last world and short of the first giant; always metallic round a pulsar | tan, dark sooty or steel-grey dust and rocks; the metallic ones shine where the star catches them |
+| Kuiper belt | far beyond everything, in four systems in ten | thick, pale blue, icy rocks |
+| debris disc | round young blue and white suns, in six in ten of them, instead of a Kuiper belt | a broad thin disc of warm dust glowing in the star's light, no rocks to make out |
+
+The home sun has two: Arsha, a carbonaceous belt between the ice world and Isya, and Shalolo, a Kuiper belt.
+
 ### Already in the game before the brief
 
 Comets (and sungrazers broken up by their star), rogue worlds, wormholes, supernova remnants, seven kinds of nebula, four kinds of moon, spiral, elliptical and irregular galaxies with a black hole at the centre, galaxy clusters, the cosmic web with its threads, superclusters and voids, ruins and derelict ships.
 
 ## Next, in order
 
-1. **Minor bodies**: asteroid belts and debris discs round stars, trojans, dwarf planets beyond the last world, interstellar visitors.
+1. **Minor bodies, the rest**: belts are built; still to do: trojans, dwarf planets beyond the last world, single named asteroids and binaries, interstellar visitors.
 2. **Black holes as bodies**: stellar black holes with a disc and jets, binaries, wanderers away from a galaxy's centre.
 3. **Galaxy shapes**: barred, ring, lenticular, dwarf and merging galaxies, as modifiers of the three there are.
 4. **Nebulae**: planetary nebulae and Wolf-Rayet shells round their stars, Bok globules, bubbles.

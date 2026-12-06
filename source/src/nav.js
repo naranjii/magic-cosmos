@@ -383,6 +383,7 @@ function card() {
     if (ty === 1) {
       let np = 0, ng = 0; for (let j = 0; j < nBody; j++) if (BODY[j * 16 + 4] === 2) np++; else if (BODY[j * 16 + 4] === 11) ng++;
       row('Kind', BODY[o + 7] === 2 ? sysKind() : BODY[o + 7] === 3 ? 'white dwarf, feeding on its twin' : sysT === 1 ? 'one of twin suns' : sysKind()); row('Radius', howFar(R)); row('Surface', STK[pal]); if (BODY[o + 7] === 4) row('Light', 'swells and fades, every ' + (TAU / 0.25).toFixed(0) + ' s'); if (BODY[o + 7] === 5) row('Flares', 'great and often'); if (pal === 7 && sysT === 0) row('Wind', 'throwing its gas off'); if (pal === 7 && sysT === 4) row('Field', 'the strongest there is'); row('Worlds', np || 'none'); if (ng) row('Giants', ng);
+      if (nBelt) row('Belts', Array.from({ length: nBelt }, (_, b) => `${beltName(b)}, ${an(BELTK[BELT[b * 8 + 3]])}`).join('<br>'));
     } else if (ty === 2) {
       let nm = 0; for (let j = 0; j < nBody; j++) if (BODY[j * 16 + 4] === 3 && BODY[j * 16 + 10] === i) nm++;
       const sea = BODY[o + 9], ice = BODY[o + 15], v = VOLC[i];
@@ -431,6 +432,8 @@ function sayAhead() {
   if (rn !== sayAhead.rn) { sayAhead.rn = rn; if (rn) toast(`✦ Ruins: ${rn.replace(/^T/, 't')}, built by someone long gone`); }
   const wn = wonderNear();
   if (wn !== sayAhead.wn) { sayAhead.wn = wn; if (wn) toast('✦ ' + wn); }
+  const bi = beltIn(), bk = bi >= 0 ? beltName(bi) : '';
+  if (bk !== sayAhead.bk) { sayAhead.bk = bk; if (bk) toast(`✦ In ${bk}, ${an(BELTK[BELT[bi * 8 + 3]])}: ${BELTW[BELT[bi * 8 + 3]]}`); }
   const cm = cometIn();
   if (cm !== sayAhead.cm) { sayAhead.cm = cm; if (cm) toast(`✦ In the tail of ${cm}, gas blown from its ice by the star's wind`); }
   if (ck !== sayAhead.cl) { sayAhead.cl = ck; if (ck) toast(`✦ Among the galaxies of the ${ck} cluster, in its hot gas`); }
