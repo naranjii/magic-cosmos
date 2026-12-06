@@ -82,6 +82,17 @@ Near each one the light really bends (the same code as the black holes at the ga
 
 The shape follows from hash keys of its own, so no galaxy moved, changed kind or was renamed; the stars inside a galaxy follow its new shape (home's are unchanged: the bar ends well short of home). Labels, the far map, the System tab and where-you-are say the shape. Within 30 web cells of home: about 6,400 barred spirals, 10,000 plain spirals, 3,000 lenticulars, 1,700 rings, 1,200 merging spirals, 2,100 irregulars, 1,800 dwarf irregulars, 290 ellipticals and 120 dwarf ellipticals.
 
+### Nebulae round their stars, and Bok globules (4 classes)
+
+| Class | Where | How it shows |
+| --- | --- | --- |
+| planetary nebula round its white dwarf | one white dwarf in twelve | the shell the star blew off as it died, 3 to 7 light-years across, teal inside and orange at the rim: half are a ring, half two lobes from a bright pinched waist |
+| Wolf-Rayet nebula | seven Wolf-Rayet stars in ten | a thick broken shell of red clumps and threads 12 to 25 light-years across, blue-green nearest the star |
+| bubble nebula | half the blue supergiants | one thin round shell blown by the star's wind, blue within and pink without, brighter on the side that runs into thicker gas |
+| Bok globule | in empty nebula cells where the galaxy is dense | a small dark knot of dust, 1 to 4 light-years across, thick enough to hide every star behind it |
+
+The first three are centred on a real star and named after it ("Tuno planetary nebula"); they are found among the stars within three star cells of the camera, so they come into view as one nears them. The star's card has a Nebula row, the far map's text for the star says it is in one, the label can be travelled to, and entering one says so. Globules come from keys of their own in cells that held nothing, so no nebula and no star changed. Older free-floating planetary nebulae are still there. Within 30 star cells of home: about 1,100 planetary nebulae round stars (half of them two-lobed), 930 bubbles and 590 Wolf-Rayet nebulae; about one Bok globule to every two of the other nebulae.
+
 ### Already in the game before the brief
 
 Comets (and sungrazers broken up by their star), rogue worlds, wormholes, supernova remnants, seven kinds of nebula, four kinds of moon, spiral, elliptical and irregular galaxies with a black hole at the centre, galaxy clusters, the cosmic web with its threads, superclusters and voids, ruins and derelict ships.
@@ -89,9 +100,8 @@ Comets (and sungrazers broken up by their star), rogue worlds, wormholes, supern
 ## Next, in order
 
 1. **Minor bodies, the rest**: single named asteroids, binary and contact-binary asteroids, centaurs, comet swarms.
-2. **Nebulae**: planetary nebulae and Wolf-Rayet shells round their stars, Bok globules, bubbles.
-3. **Happenings**: supernovae seen from afar, tidal disruption, gravitational lensing, bursts.
-4. **Moons**: cryovolcanic, captured and shepherd moons, binary moons.
+2. **Happenings**: supernovae seen from afar, tidal disruption, gravitational lensing, bursts.
+3. **Moons**: cryovolcanic, captured and shepherd moons, binary moons.
 
 ## Left out on purpose, for now
 

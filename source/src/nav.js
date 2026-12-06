@@ -125,6 +125,10 @@ function pilot(dt) {
       // a nebula: stop where all of it is in view
       nebOf(AP[1], AP[2], AP[3], APS2); if (APS2[4] < 0) { AP[0] = 0; return false; }
       X = APS2[0] * SYS; Y = APS2[1] * SYS; Z = APS2[2] * SYS; stop = 1.7 * APS2[3] * SYS;
+    } else if (k === 7) {
+      // a nebula round a star: the same
+      starNeb(AP[1], AP[2], AP[3], APS2); if (APS2[4] < 0) { AP[0] = 0; return false; }
+      X = APS2[0] * SYS; Y = APS2[1] * SYS; Z = APS2[2] * SYS; stop = 1.7 * APS2[3] * SYS;
     } else if (k === 6) {
       // the black hole at a galaxy's heart: stop where its disc of hot gas fills the view
       galaxyOf(AP[1], AP[2], AP[3], APS2); if (!APS2[4]) { AP[0] = 0; return false; }
@@ -382,7 +386,7 @@ function card() {
     title = tgtName.split(', ')[0]; here(); sub = howFar(max(hypot(CAMU[0] - BODY[o], CAMU[1] - BODY[o + 1], CAMU[2] - BODY[o + 2]) - R, 0));
     if (ty === 1) {
       let np = 0, ng = 0; for (let j = 0; j < nBody; j++) if (BODY[j * 16 + 4] === 2) np++; else if (BODY[j * 16 + 4] === 11) ng++;
-      row('Kind', BODY[o + 7] === 2 ? sysKind() : BODY[o + 7] === 3 ? 'white dwarf, feeding on its twin' : sysT === 1 ? 'one of twin suns' : sysKind()); row('Radius', howFar(R)); row('Surface', STK[pal]); if (BODY[o + 7] === 4) row('Light', 'swells and fades, every ' + (TAU / 0.25).toFixed(0) + ' s'); if (BODY[o + 7] === 5) row('Flares', 'great and often'); if (pal === 7 && sysT === 0) row('Wind', 'throwing its gas off'); if (pal === 7 && sysT === 4) row('Field', 'the strongest there is'); row('Worlds', np || 'none'); if (ng) row('Giants', ng);
+      row('Kind', BODY[o + 7] === 2 ? sysKind() : BODY[o + 7] === 3 ? 'white dwarf, feeding on its twin' : sysT === 1 ? 'one of twin suns' : sysKind()); row('Radius', howFar(R)); row('Surface', STK[pal]); if (starNeb(sysX, sysY, sysZ, NBS)[4] >= 0) row('Nebula', NBKIND[NBS[4]] + ' round it, ' + howFar(2 * NBS[3] * SYS) + ' across'); if (BODY[o + 7] === 4) row('Light', 'swells and fades, every ' + (TAU / 0.25).toFixed(0) + ' s'); if (BODY[o + 7] === 5) row('Flares', 'great and often'); if (pal === 7 && sysT === 0) row('Wind', 'throwing its gas off'); if (pal === 7 && sysT === 4) row('Field', 'the strongest there is'); row('Worlds', np || 'none'); if (ng) row('Giants', ng);
       if (nBelt) row('Belts', Array.from({ length: nBelt }, (_, b) => `${beltName(b)}, ${an(BELTK[BELT[b * 8 + 3]])}`).join('<br>'));
     } else if (ty === 2) {
       let nm = 0; for (let j = 0; j < nBody; j++) if (BODY[j * 16 + 4] === 3 && BODY[j * 16 + 10] === i) nm++;
@@ -433,7 +437,7 @@ function sayAhead() {
   }
   // flying into a nebula
   here(); const ni = nebIn(), nk = ni < 0 ? '' : NBI[ni * 3] + ',' + NBI[ni * 3 + 1] + ',' + NBI[ni * 3 + 2];
-  if (nk !== sayAhead.nb) { sayAhead.nb = nk; if (nk) toast(`✦ Inside the ${nebName(NBI[ni * 3], NBI[ni * 3 + 1], NBI[ni * 3 + 2], NBL[ni * 8 + 4])}`); }
+  if (nk !== sayAhead.nb) { sayAhead.nb = nk; if (nk) toast(`✦ Inside ${NBF[ni] ? '' : 'the '}${nebLName(ni)}${NBL[ni * 8 + 4] === 8 ? ': cold dust so thick no starlight gets through' : ''}`); }
   // among the galaxies of a cluster, out where the web's field is highest
   const wx = CAMU[0] / SYS / GW, wy = CAMU[1] / SYS / GW, wz = CAMU[2] / SYS / GW, ck = glIn < 0.5 && webF(round(wx), round(wy), round(wz)) > 0.6 ? nameOf(round(wx), round(wy), round(wz), 61) : '';
   const rg = rogueNear();
@@ -580,7 +584,7 @@ function buildGreat(budget, cx, cy, cz) {
   }
 }
 // the nebulae within twelve nebula cells (some 3,000 light-years each way), from nebula cell (ni, nj, nk)
-const MNR = 12, MNB = new Float32Array(600 * 6), MNC = new Int32Array(600 * 3), NCOL = ['#ff6f9a', '#86a9ff', '#6ff0d8', '#8a6a50', '#cfe0ff', '#ffd38a', '#7fe6ff'];
+const MNR = 12, MNB = new Float32Array(600 * 6), MNC = new Int32Array(600 * 3), NCOL = ['#ff6f9a', '#86a9ff', '#6ff0d8', '#8a6a50', '#cfe0ff', '#ffd38a', '#7fe6ff', '#ff7fb0', '#5a4436', '#8fd8ff'];
 let nMN = 0, ni = 0, nj = 0, nk = 0;
 function buildNeb(cx, cy, cz) {
   nMN = 0; ni = floor(cx / NBC); nj = floor(cy / NBC); nk = floor(cz / NBC);
@@ -623,7 +627,7 @@ function buildMarks() {
     let x, y, z, cell = null; const k = e.k;
     if (k[0] === 4 || k[0] === 6) { galaxyOf(k[1], k[2], k[3], GG); if (!GG[4]) continue; x = GG[0]; y = GG[1]; z = GG[2]; }
     else if (k[0] === 5) { nebOf(k[1], k[2], k[3], NBS); if (NBS[4] < 0) continue; x = NBS[0]; y = NBS[1]; z = NBS[2]; }
-    else { const c = (k[0] === 2 ? k[1] + ',' + k[2] + ',' + k[3] : e.s).split(',').map(Number); cell = c; starOf(c[0], c[1], c[2], STB, 0); if (STB[3]) { x = STB[0] / SYS; y = STB[1] / SYS; z = STB[2] / SYS; } else { x = c[0]; y = c[1]; z = c[2]; } }
+    else { const c = (k[0] === 2 || k[0] === 7 ? k[1] + ',' + k[2] + ',' + k[3] : e.s).split(',').map(Number); cell = c; starOf(c[0], c[1], c[2], STB, 0); if (STB[3]) { x = STB[0] / SYS; y = STB[1] / SYS; z = STB[2] / SYS; } else { x = c[0]; y = c[1]; z = c[2]; } }
     if (!(x === x)) continue;
     // (several in one system: one sign, the newest named and the rest counted)
     const key = x + ',' + y + ',' + z; if (key in seen) { MKE[seen[key]].more++; continue; }
@@ -804,7 +808,7 @@ function drawMap(a) {
       const q = j * 6; if (!mproj(MNB[q], MNB[q + 1], MNB[q + 2])) continue;
       // (a faint disc with a rim: many lie one over another, and the stars in and behind them must stay readable)
       const rim = 1 - sst(7, 10, hypot(MNB[q] + MOX, MNB[q + 1] + MOY, MNB[q + 2] + MOZ) / NBC); if (rim < 0.02) continue;
-      const s = max(2.2 * dpr, MNB[q + 3] * ovH * 0.9 / PJ[2]), big = sst(5 * dpr, 30 * dpr, s); X2.globalAlpha = aNb * rim * (MNB[q + 4] === 3 ? 0.35 : 0.5) * (1 - 0.72 * big); X2.fillStyle = X2.strokeStyle = NCOL[MNB[q + 4]];
+      const s = max(2.2 * dpr, MNB[q + 3] * ovH * 0.9 / PJ[2]), big = sst(5 * dpr, 30 * dpr, s); X2.globalAlpha = aNb * rim * (MNB[q + 4] === 3 || MNB[q + 4] === 8 ? 0.35 : 0.5) * (1 - 0.72 * big); X2.fillStyle = X2.strokeStyle = NCOL[MNB[q + 4]];
       X2.beginPath(); X2.arc(PJ[0], PJ[1], s, 0, TAU); X2.fill(); if (big > 0.05) { X2.globalAlpha = aNb * rim * 0.5 * big; X2.lineWidth = dpr; X2.stroke(); }
       if (mode < 2 && aNb > 0.3 && rim > 0.3 && nsJ < 0) { const dd = hypot(PJ[0] - W2 / 2, PJ[1] - H2 / 2) - min(s, 30 * dpr); if (dd < bd) { bd = max(dd, 0); bs = j; bm = 4; } }
     }
@@ -840,7 +844,7 @@ function drawMap(a) {
     sel = bs; selM = bm; selTxt = '';
     if (sel >= 0) {
       mapPick(selM, sel); const far = pickFar();
-      if (selM === 0) { const c = sel * 3, x = MC[c], y = MC[c + 1], z = MC[c + 2], here0 = x === sysX && y === sysY && z === sysZ; selTxt = (x || y || z ? nameOf(x, y, z, 9) : 'The home sun') + ', ' + starKind(x, y, z, MS[sel * 5 + 4], MS[sel * 5 + 3]) + (here0 ? ' · this system' : ' · ' + far + ' · click to travel'); }
+      if (selM === 0) { const c = sel * 3, x = MC[c], y = MC[c + 1], z = MC[c + 2], here0 = x === sysX && y === sysY && z === sysZ; selTxt = (x || y || z ? nameOf(x, y, z, 9) : 'The home sun') + ', ' + starKind(x, y, z, MS[sel * 5 + 4], MS[sel * 5 + 3]) + (starNeb(x, y, z, NBS)[4] >= 0 ? ', in its ' + NBKIND[NBS[4]] : '') + (here0 ? ' · this system' : ' · ' + far + ' · click to travel'); }
       if (selM === 1) selTxt = regionOf(round(PO[0] + PA[0]), round(PO[1] + PA[1]), round(PO[2] + PA[2])) + ' of ' + mgName + ' · ' + far + ' · click to travel';
       if (selM === 2) { const q = sel * 6, c = sel * 3; selTxt = galName(WC[c], WC[c + 1], WC[c + 2]).replace(/^t/, 'T') + ', ' + galKind(WG[q + 4], WGS[sel]) + ' · ' + far + ' · click to travel'; }
       if (selM === 4) { const q = sel * 6, c = sel * 3; selTxt = nebName(MNC[c], MNC[c + 1], MNC[c + 2], MNB[q + 4]).replace(/^./, (x) => x.toUpperCase()) + ' · ' + far + ' · click to travel'; }

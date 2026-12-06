@@ -182,21 +182,43 @@ function galList() {
 // how dense its galaxy is there (most in the arms, none between galaxies). Kinds: 0 gas glowing round the young stars
 // born in it (a nursery: its cells hold more stars, most of them blue), 1 dust lit blue by a star, 2 the shell a dying
 // star blew off (small), 3 a dark cloud that hides what is behind it, 4 an open cluster of young blue stars born
-// together, 5 a globular cluster: an old ball of thousands of gold stars. Nothing is stored.
-const NBC = 48, NBKIND = ['emission nebula', 'reflection nebula', 'planetary nebula', 'dark nebula', 'open cluster', 'globular cluster', 'supernova remnant'];
+// together, 5 a globular cluster: an old ball of thousands of gold stars, 6 a supernova's remnant, 8 a Bok globule: a
+// small dark knot of dust (in cells that hold nothing else). Kinds 2, 7 and 9 also come round real stars (starNeb).
+// Nothing is stored.
+const NBC = 48, NBKIND = ['emission nebula', 'reflection nebula', 'planetary nebula', 'dark nebula', 'open cluster', 'globular cluster', 'supernova remnant', 'Wolf-Rayet nebula', 'Bok globule', 'bubble nebula'];
 // the nebula of cell (i, j, k) into N: centre (star cells), radius, kind (-1: none), seed, hue, brightness
 function nebOf(i, j, k, N) {
   N[4] = -1;
   if (!i && !j && !k) return N;
   const h = (q) => hash3(i, j, k, 70 + q);
-  if (h(0) >= 0.6) return N;
   const x = (i + 0.25 + 0.5 * h(1)) * NBC, y = (j + 0.25 + 0.5 * h(2)) * NBC, z = (k + 0.25 + 0.5 * h(3)) * NBC;
-  if (h(0) >= min(0.6, 0.45 * Math.pow(densAt(x, y, z) / DHOME, 1.4))) return N;
+  if (h(0) >= 0.6 || h(0) >= min(0.6, 0.45 * Math.pow(densAt(x, y, z) / DHOME, 1.4))) {
+    // (a cell with nothing else may hold a Bok globule, a third of a light-year to four across, where the galaxy is dense)
+    if (h(10) < min(0.1, 0.05 * densAt(x, y, z) / DHOME)) { N[0] = x; N[1] = y; N[2] = z; N[3] = 0.15 + 0.35 * h(11); N[4] = 8; N[5] = h(12) * 97; N[6] = h(13); N[7] = 1; }
+    return N;
+  }
   const u = h(5), kind = u < 0.33 ? 0 : u < 0.48 ? 1 : u < 0.62 ? 2 : u < 0.74 ? 3 : u < 0.83 ? 6 : u < 0.93 ? 4 : 5;
   N[0] = x; N[1] = y; N[2] = z; N[3] = kind === 2 ? 0.5 + 1.1 * h(6) : kind === 4 ? 1.6 + 2 * h(6) : kind === 5 ? 4 + 5 * h(6) : kind === 6 ? 2.5 + 3 * h(6) : 5 + 9 * h(6); N[4] = kind; N[5] = h(7) * 97; N[6] = h(8); N[7] = 0.7 + 0.6 * h(9);
   return N;
 }
 const nebName = (i, j, k, kind) => nameOf(i, j, k, 51) + ' ' + NBKIND[kind];
+// The nebula round the star of cell (ix, iy, iz) into N, as nebOf (kind -1: none): a planetary nebula round one in twelve
+// white dwarfs (the shell the star blew off as it died, a ring or two lobes), a Wolf-Rayet nebula round most Wolf-Rayet
+// stars (clumps and threads of the outer layers its wind has thrown off), a bubble round half the blue supergiants (a
+// thin round shell its wind blew in the gas about it). Its seed is over 100, so the shader knows the star is drawn
+// already. Named after the star.
+function starNeb(ix, iy, iz, N) {
+  N[4] = -1; starOf(ix, iy, iz, SNB, 0); if (!SNB[3] || (!ix && !iy && !iz)) return N;
+  const ty = SNB[5], col = SNB[4], h = (q) => hash3(ix, iy, iz, 95 + q);
+  let kind = -1, R = 0;
+  if (ty === 3 && h(0) < 0.08) { kind = 2; R = 0.35 + 0.5 * h(1); }
+  else if (ty === 0 && col === 7 && h(0) < 0.7) { kind = 7; R = 1.4 + 1.6 * h(1); }
+  else if (ty === 0 && col === 1 && hash3(ix, iy, iz, 12) >= 0.9 && h(0) < 0.5) { kind = 9; R = 0.9 + 1.1 * h(1); }
+  if (kind < 0) return N;
+  N[0] = SNB[0] / SYS; N[1] = SNB[1] / SYS; N[2] = SNB[2] / SYS; N[3] = R; N[4] = kind; N[5] = 100 + h(2) * 97; N[6] = h(3); N[7] = 0.8 + 0.4 * h(4);
+  return N;
+}
+const SNB = new Float64Array(6), starNebName = (ix, iy, iz, kind) => (ix || iy || iz ? nameOf(ix, iy, iz, 9) : 'the home sun') + ' ' + NBKIND[kind];
 // the kind of nebula star cell (ix, iy, iz) lies in (-1: none), cached for the last nebula cell asked about
 const NBT = new Float64Array(8); let nbA = NaN, nbB = 0, nbC = 0;
 function nebAt(ix, iy, iz) {
@@ -204,20 +226,27 @@ function nebAt(ix, iy, iz) {
   if (i !== nbA || j !== nbB || k !== nbC) { nebOf(i, j, k, NBT); nbA = i; nbB = j; nbC = k; }
   return NBT[4] >= 0 && hypot(ix - NBT[0], iy - NBT[1], iz - NBT[2]) < NBT[3] ? NBT[4] : -1;
 }
-// NBL: the four nebulae that look largest from the camera (8 numbers each, as nebOf), their cells in NBI
-const NBL = new Float64Array(32), NBI = new Int32Array(12), NBS = new Float64Array(8), NBQ = [];
-let nNB = 0, nlA = NaN, nlB = 0, nlC = 0;
+// NBL: the four nebulae that look largest from the camera (8 numbers each, as nebOf), their cells in NBI (for one
+// round a star, NBF 1, the star's cell); the stars' own are looked for three star cells each way
+const NBL = new Float64Array(32), NBI = new Int32Array(12), NBF = new Uint8Array(4), NBS = new Float64Array(8), NBQ = [];
+let nNB = 0, nlA = NaN, nlB = 0, nlC = 0, nlX = NaN, nlY = 0, nlZ = 0;
 function nebList() {
-  const cx = CAMU[0] / SYS, cy = CAMU[1] / SYS, cz = CAMU[2] / SYS, i0 = floor(cx / NBC), j0 = floor(cy / NBC), k0 = floor(cz / NBC);
-  if (i0 === nlA && j0 === nlB && k0 === nlC) return;
-  nlA = i0; nlB = j0; nlC = k0; nNB = 0; NBQ.length = 0;
+  const cx = CAMU[0] / SYS, cy = CAMU[1] / SYS, cz = CAMU[2] / SYS, i0 = floor(cx / NBC), j0 = floor(cy / NBC), k0 = floor(cz / NBC), sx = round(cx), sy = round(cy), sz = round(cz);
+  if (i0 === nlA && j0 === nlB && k0 === nlC && sx === nlX && sy === nlY && sz === nlZ) return;
+  nlA = i0; nlB = j0; nlC = k0; nlX = sx; nlY = sy; nlZ = sz; nNB = 0; NBQ.length = 0;
   for (let k = -2; k <= 2; k++) for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
     nebOf(i0 + i, j0 + j, k0 + k, NBS); if (NBS[4] < 0) continue;
-    NBQ.push([NBS[3] / max(hypot(NBS[0] - cx, NBS[1] - cy, NBS[2] - cz), 1), i0 + i, j0 + j, k0 + k]);
+    NBQ.push([NBS[3] / max(hypot(NBS[0] - cx, NBS[1] - cy, NBS[2] - cz), 1), i0 + i, j0 + j, k0 + k, 0]);
+  }
+  for (let k = -3; k <= 3; k++) for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) {
+    starNeb(sx + i, sy + j, sz + k, NBS); if (NBS[4] < 0) continue;
+    NBQ.push([NBS[3] / max(hypot(NBS[0] - cx, NBS[1] - cy, NBS[2] - cz), 0.05), sx + i, sy + j, sz + k, 1]);
   }
   NBQ.sort((p, q) => q[0] - p[0]);
-  for (let n = 0; n < NBQ.length && n < 4; n++) { const [, a, b, c] = NBQ[n]; nebOf(a, b, c, NBS); NBL.set(NBS, nNB * 8); NBI[nNB * 3] = a; NBI[nNB * 3 + 1] = b; NBI[nNB * 3 + 2] = c; nNB++; }
+  for (let n = 0; n < NBQ.length && n < 4; n++) { const [, a, b, c, f] = NBQ[n]; if (f) starNeb(a, b, c, NBS); else nebOf(a, b, c, NBS); NBL.set(NBS, nNB * 8); NBI[nNB * 3] = a; NBI[nNB * 3 + 1] = b; NBI[nNB * 3 + 2] = c; NBF[nNB] = f; nNB++; }
 }
+// the name of the n-th nebula of the list
+const nebLName = (n) => (NBF[n] ? starNebName : nebName)(NBI[n * 3], NBI[n * 3 + 1], NBI[n * 3 + 2], NBL[n * 8 + 4]);
 // the nebula the camera is inside (-1: none)
 function nebIn() {
   const cx = CAMU[0] / SYS, cy = CAMU[1] / SYS, cz = CAMU[2] / SYS;
@@ -988,7 +1017,7 @@ function label() {
   }
   for (let i = 0; i < nNB; i++) {
     const q = i * 8, a = NBI[i * 3], b = NBI[i * 3 + 1], c = NBI[i * 3 + 2];
-    see(NBL[q] * SYS, NBL[q + 1] * SYS, NBL[q + 2] * SYS, NBL[q + 3] * SYS * 0.6, nebName(a, b, c, NBL[q + 4]), false, 5, a, b, c);
+    see(NBL[q] * SYS, NBL[q + 1] * SYS, NBL[q + 2] * SYS, NBL[q + 3] * SYS * 0.6, nebLName(i).replace(/^t/, 'T'), false, NBF[i] ? 7 : 5, a, b, c);
   }
   if (hitT < 1e30) { TGT.set(HT); tgtName = HN; return hitTxt; }
   // is the way to it clear?

@@ -928,18 +928,33 @@ fn galaxies(rd: vec3f, px: f32) -> vec3f {
 }
 // ---- nebulae (nebOf in space.js): up to four, two vec4 each: centre from the camera (star cells) and radius; kind,
 // seed, hue, brightness. Kinds: 0 gas glowing round young stars, 1 dust lit blue by a star, 2 the shell a dying star blew
-// off, 3 a dark cloud. Each is marched along the ray where it meets its ball, so the camera can fly into one.
+// off, 3 a dark cloud, 7 the clumps a Wolf-Rayet star threw off, 8 a Bok globule, 9 a bubble blown by a star's wind (a
+// seed over 100: round a real star, already drawn). Each is marched along the ray where it meets its ball, so the camera can fly into one.
 // its gas (x) and dust (y) at q (in radii): broad clouds, threads through them, dark lanes
 fn nebD(q: vec3f, kind: f32, sd: f32) -> vec2f {
   let r = length(q);
   let n1 = textureSampleLevel(tNz, sR, q * .5 + vec3f(sd * .071, sd * .113, sd * .037), 0.).r;
   let n2 = textureSampleLevel(tNz, sR, q * 1.4 + vec3f(sd * .053, -sd * .029, sd * .091), 0.).r;
   if (kind > 1.5 && kind < 2.5) {
+    if (fract(sd * 7.31) > .5) {
+      // (two lobes: the shell far out along the axis, pinched in to a bright waist round the star)
+      let c = abs(q.y) / max(r, .001); let sr = mix(.2, .88, pow(c, 1.6)) + .1 * (n1 - .5);
+      return vec2f(exp(-pow((r - sr) / .08, 2.)) * (.3 + 1.4 * n2) * .8 + exp(-pow((length(q.xz) - .22) / .05, 2.) - q.y * q.y * 200.) * .9, 0.);
+    }
     let rs = length(q * vec3f(1., .78, 1.));
     return vec2f(exp(-pow((rs - .6 - .14 * n1) / .1, 2.)) * (.3 + 1.4 * n2) * .8, 0.);
   }
+  // a bubble: one thin round shell, smooth, a little brighter on one side where it runs into thicker gas
+  if (kind > 8.5) { return vec2f(exp(-pow((r - .86 - .04 * n1) / .025, 2.)) * (.5 + .8 * n2) * (.6 + .5 * q.x) * .5, 0.); }
+  // a Bok globule: a small dark knot, thickest in the middle, with lumpy edges
+  if (kind > 7.5) { let d = sat((.95 - r - .35 * (n2 - .5)) * 3.); return vec2f(d * .02, d * d * 30.); }
   let n3 = textureSampleLevel(tNz, sR, q * 3.3 + vec3f(-sd * .041, sd * .067, sd * .019), 0.).r;
   let fl = 1. - abs(2. * n3 - 1.);
+  // a Wolf-Rayet nebula: a thick broken shell of clumps and threads
+  if (kind > 6.5) {
+    let rr = r + .25 * (n1 - .5); let cl = ss(.45, .75, n2 * .55 + n3 * .6);
+    return vec2f(exp(-pow((rr - .7) / .13, 2.)) * (.015 + 1.6 * cl * cl * (.4 + pow(fl, 4.))), 0.);
+  }
   // a supernova's remnant: a hollow shell of tangled filaments, ragged at its edge, a faint glow inside
   if (kind > 5.5) {
     let n4 = textureSampleLevel(tNz, sR, q * 8. + vec3f(sd * .031, sd * .047, -sd * .023), 0.).r; let f2 = 1. - abs(2. * n4 - 1.);
@@ -986,7 +1001,7 @@ fn nebula(rd: vec3f, i: i32, jit: f32) -> vec4f {
   if (kind > 3.5 && kind < 5.5) { return vec4f(cluster(o, rd, kind, sd, A.w) * B.w, 1.); }
   let dt = (t1 - t0) / 22.; var T = 1.; var L = vec3f(0.);
   let rim = mix(vec3f(1., .18, .32), vec3f(.85, .22, .85), hue);
-  let ab = select(select(select(select(.9, 1.3, kind > .5), .15, kind > 1.5), 6., kind > 2.5), .1, kind > 5.5);
+  let ab = select(select(select(select(.9, 1.3, kind > .5), .15, kind > 1.5), 6., kind > 2.5), .1, kind > 5.5 && kind != 8.);
   for (var k = 0; k < 22 + zi(); k++) {
     let q = o + rd * (t0 + (f32(k) + jit) * dt); let r = length(q);
     let dd = nebD(q, kind, sd); let d = dd.x; if (d < .002) { continue; }
@@ -995,11 +1010,15 @@ fn nebula(rd: vec3f, i: i32, jit: f32) -> vec4f {
     if (kind > 1.5) { c = mix(vec3f(.35, 1., .9), vec3f(1., .42, .18), ss(.5, .75, r)) * .45; }
     if (kind > 2.5) { c = vec3f(.55, .34, .22) * .22 * ss(.3, 1., r); }
     if (kind > 5.5) { c = mix(vec3f(.2, .8, 1.), vec3f(1., .25, .45), ss(.62, .92, r + .1 * sin(q.x * 9. + q.y * 7.))) * 1.3; }
+    // (Wolf-Rayet: red clumps of hydrogen, blue-green where the star's light is hardest; a bubble: blue within, pink without)
+    if (kind > 6.5) { c = mix(vec3f(.3, .8, 1.), vec3f(1., .28, .4), ss(.5, .78, r + .1 * hue)) * 1.4; }
+    if (kind > 7.5) { c = vec3f(1., .45, .3) * .3; }
+    if (kind > 8.5) { c = mix(vec3f(.4, .85, 1.), vec3f(1., .4, .6), ss(.2, .9, .5 + .5 * q.x + .3 * hue)) * 1.6; }
     L += c * d * T * dt; T *= exp(-(d * ab + dd.y) * dt);
   }
   // the star that lights it: a reflection nebula's, a dying star's white dwarf; in a remnant, the pulsar it left
   if (kind > 5.5) { let m = length(o - rd * dot(o, rd)); if (dot(o, rd) < 0.) { L += vec3f(.75, .88, 1.) * exp(-m * m / 6e-5) * (1. + 6. * pow(.5 + .5 * cos(g.cam.w * 14.), 40.)) * 2.; } }
-  if (kind > .5 && kind < 2.5) { let m = length(o - rd * dot(o, rd)); if (dot(o, rd) < 0.) { L += vec3f(.8, .9, 1.) * exp(-m * m / 2e-4) * 4. * select(1., .5, kind > 1.5); } }
+  if (kind > .5 && kind < 2.5 && sd < 99.5) { let m = length(o - rd * dot(o, rd)); if (dot(o, rd) < 0.) { L += vec3f(.8, .9, 1.) * exp(-m * m / 2e-4) * 4. * select(1., .5, kind > 1.5); } }
   return vec4f(L * B.w, T);
 }
 // ---- the black hole at the heart of a galaxy (its shadow some 64 light-years across at home). Near it the ray is
