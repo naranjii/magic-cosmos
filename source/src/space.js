@@ -278,6 +278,11 @@ function addComets(ix, iy, iz) {
 }
 // where on its orbit comet o is at eccentric anomaly E (into CPO, from the system's centre)
 function cometPos(o, E) {
+  if (BODY[o + 6]) {
+    // an interstellar visitor: a straight path (E from 0 to 2 pi runs it end to end), passing q from the star
+    const sl = (E / PI - 1) * BODY[o + 11], q = BODY[o + 8], w = BODY[o + 9], ci = cos(BODY[o + 14]);
+    CPO[0] = -sin(w) * q + cos(w) * ci * sl; CPO[1] = sin(BODY[o + 14]) * sl; CPO[2] = cos(w) * q + sin(w) * ci * sl; return;
+  }
   const a = BODY[o + 11], e = BODY[o + 8], w = BODY[o + 9], i = BODY[o + 14];
   const x = a * (cos(E) - e), y = a * sqrt(1 - e * e) * sin(E), u = x * cos(w) - y * sin(w), v = x * sin(w) + y * cos(w);
   CPO[0] = u; CPO[1] = v * sin(i); CPO[2] = v * cos(i);
@@ -326,13 +331,16 @@ const giantName = (i) => nameOf(sysX, sysY, sysZ, 60 + BODY[i * 16 + 8]);
 // by the star and, from within, a field of rocks (kind 12 in its list). Up to two a system, eight numbers each in BELT:
 // inner and outer radius, half thickness, kind, seed, density. Kinds: 0 silicate, 1 carbonaceous, 2 metallic
 // asteroids, between the worlds and the giants; 3 icy, a Kuiper belt far out; 4 a disc of dust round a young star.
-const BELT = new Float64Array(16), BELTK = ['silicate asteroid belt', 'carbonaceous asteroid belt', 'metallic asteroid belt', 'Kuiper belt', 'debris disc'];
-const BELTW = ['stony rocks, grey and tan', 'dark rocks, sooty with carbon', 'iron and nickel, bright where the star catches them', 'ice and frozen rock, the stuff comets are made of', 'dust ground fine by collisions, glowing in the light of the young star'];
+const BELT = new Float64Array(24), BELTK = ['silicate asteroid belt', 'carbonaceous asteroid belt', 'metallic asteroid belt', 'Kuiper belt', 'debris disc', 'trojan swarm'];
+const BELTW = ['stony rocks, grey and tan', 'dark rocks, sooty with carbon', 'iron and nickel, bright where the star catches them', 'ice and frozen rock, the stuff comets are made of', 'dust ground fine by collisions, glowing in the light of the young star', 'dark reddish rocks gathered on its orbit, sixty degrees ahead of it and behind'];
 let nBelt = 0;
-function addBelt(r0, r1, k, seed, dens) {
-  if (nBelt >= 2 || r1 < r0 * 1.2) return;
-  const o = nBelt++ * 8; BELT[o] = r0; BELT[o + 1] = r1; BELT[o + 2] = r1 * (k === 4 ? 0.035 : k === 3 ? 0.09 : 0.06); BELT[o + 3] = k; BELT[o + 4] = seed; BELT[o + 5] = dens;
+function addBelt(r0, r1, k, seed, dens, gi = -1) {
+  if (nBelt >= 3 || (k !== 5 && r1 < r0 * 1.2)) return;
+  const o = nBelt++ * 8; BELT[o] = r0; BELT[o + 1] = r1; BELT[o + 2] = r1 * (k === 4 ? 0.035 : k === 3 ? 0.09 : k === 5 ? 0.05 : 0.06); BELT[o + 3] = k; BELT[o + 4] = seed; BELT[o + 5] = dens; BELT[o + 6] = gi;
 }
+// Trojans: two swarms of rocks sharing a giant's orbit, 60 degrees ahead of it and behind, where its pull and the
+// star's hold them (kind 5; they keep pace with it: the sky is told where it is and how its orbit tilts)
+function addTrojans(k, seed) { const r = BODY[k * 16 + 11]; addBelt(r * 0.93, r * 1.07, 5, seed, 1.1, k); }
 // After everything else (so no body's number changes): an asteroid belt in half the systems, past the last world and
 // short of the first giant beyond it; then, far out, a Kuiper belt, or round a young blue or white star a debris disc.
 function addBelts(ix, iy, iz) {
@@ -347,17 +355,44 @@ function addBelts(ix, iy, iz) {
     const u = h(401), k = sysT === 4 ? 2 : u < 0.45 ? 0 : u < 0.85 ? 1 : 2;
     addBelt(oW * (1.2 + 0.1 * h(402)), oG < 1e30 ? min(oG * 0.72, oW * 2.2) : oW * (1.7 + 0.3 * h(403)), k, 900 + (h(404) * 90 | 0), 0.6 + 0.8 * h(405));
   }
+  if (oG < 1e30 && h(410) < 0.6) for (let i = 0, o = 0; i < nBody; i++, o += 16) if (BODY[o + 4] === 11 && BODY[o + 11] === oG) { addTrojans(i, 980 + (h(411) * 15 | 0)); break; }
   const young = sysT === 0 && (TS[4] === 1 || TS[4] === 6);
   if (young ? h(406) < 0.6 : h(406) < 0.4) {
     const r0 = min(oM * (young ? 1.6 : 2.2) * (1 + 0.2 * h(407)), 1.1e7);
     addBelt(r0, min(r0 * (young ? 2.4 : 1.8), 1.8e7), young ? 4 : 3, 950 + (h(408) * 40 | 0), 0.6 + 0.8 * h(409));
   }
 }
-const beltName = (b) => nameOf(sysX, sysY, sysZ, 90 + b);
+// A dwarf planet in some Kuiper belts: a small round world of ice on a tilted orbit within it, that can be landed on.
+// par: what the worlds circle (0 the star; -2 the middle of twin suns)
+function addDwarfs(ix, iy, iz, par) {
+  const h = (k) => hash3(ix, iy, iz, k);
+  for (let b = 0; b < nBelt; b++) {
+    const o = b * 8; if (BELT[o + 3] !== 3 || h(420) >= 0.5 || nBody >= 16) continue;
+    const orr = BELT[o] + (BELT[o + 1] - BELT[o]) * (0.3 + 0.4 * h(421)), sea = 0.1 + 0.6 * h(422);
+    addBody(0, 0, 0, 1500 + 2000 * h(423), 2, 130 + (h(424) * 60 | 0), 3, 0, 0.6 + 0.4 * h(425), sea, par, orr, h(426) * TAU, (h(427) < 0.5 ? -40 : 40) / orr * 6, 0.18 + 0.2 * h(428), 1, h(429) < 0.3 ? 0.2 : 0);
+  }
+}
+// An interstellar visitor in one system in five: thrown out of some other system, it crosses this one once on a
+// straight path, fast, and does not come back (a new one comes the next time round). Most are comets that wake as they
+// pass the star; some are bare rock. Kind 6 like the comets, told apart by the palette: 1 a comet, 2 a rock. Its path:
+// half length (o+11), speed (o+13), where along it at 0 (o+12); which way and how near the star are worked out per pass.
+const VPASS = new Float64Array(16);
+function addVisitor(ix, iy, iz) {
+  const h = (k) => hash3(ix, iy, iz, k); if (h(430) >= 0.2 || nBody >= 16) return;
+  addBody(0, 0, 0, 400 + 900 * h(431), 6, 440 + (h(432) * 60 | 0), h(433) < 0.65 ? 1 : 2, 0, 0, 0, -2, 1.4e7, h(434) * 2.8e7, 8000, 0);
+}
+const visitorName = (i) => 'Visitor ' + nameOf(sysX + VPASS[i], sysY, sysZ, 140 + i);
+const beltName = (b) => BELT[b * 8 + 3] === 5 ? 'the Trojans of ' + giantName(BELT[b * 8 + 6]) : nameOf(sysX, sysY, sysZ, 90 + b);
 // the belt the camera is in (-1: none): within its ring and its thickness
 function beltIn() {
   here(); const dx = CAMU[0] - scx, dy = CAMU[1] - scy, dz = CAMU[2] - scz, r = hypot(dx, dz);
-  for (let b = 0; b < nBelt; b++) { const o = b * 8; if (r > BELT[o] && r < BELT[o + 1] && abs(dy) < BELT[o + 2] * 1.5) return b; }
+  for (let b = 0; b < nBelt; b++) {
+    const o = b * 8; if (r < BELT[o] || r > BELT[o + 1]) continue;
+    if (BELT[o + 3] === 5) {
+      const g = BELT[o + 6] * 16, a = Math.atan2(dz, dx), a0 = Math.atan2(BODY[g + 2] - scz, BODY[g] - scx), oy = BODY[g + 14] * sin(a) * r;
+      const d = abs(((a - a0) % TAU + TAU * 1.5) % TAU - PI); if (abs(d - PI / 3) < 0.45 && abs(dy - oy) < BELT[o + 2] * 1.5) return b;
+    } else if (abs(dy) < BELT[o + 2] * 1.5) return b;
+  }
   return -1;
 }
 // The giants of the system in cell (ix, iy, iz), for the far map, without making that system the camera's: the system
@@ -426,6 +461,7 @@ function fillSystem(ix, iy, iz) {
     }
     // a belt of dark rocks between the ice world and the giant, and an icy one far beyond them all
     addBelt(3.5e6, 5e6, 1, 901, 1); addBelt(1.2e7, 1.75e7, 3, 951, 0.9);
+    for (let i = 0; i < nBody; i++) if (BODY[i * 16 + 4] === 11) addTrojans(i, 981);
     return;
   }
   const h = (k) => hash3(ix, iy, iz, k), rs = TS[3]; let par = 0;
@@ -489,12 +525,22 @@ function fillSystem(ix, iy, iz) {
     if (ok) { addBody(x, y, z, 4000 + 12000 * h(184), 7, 400 + (h(185) * 50 | 0), 3, 0, 1, 0.3, -1, 0, 0, 0, 0); break; }
   }
   addGiants(ix, iy, iz, o1, orr, par);
-  addBelts(ix, iy, iz);
+  addBelts(ix, iy, iz); addDwarfs(ix, iy, iz, par); addVisitor(ix, iy, iz);
 }
 // where every body of the current system is at time t
 function moveBodies(t) {
   for (let i = 0, o = 0; i < nBody; i++, o += 16) {
     const par = BODY[o + 10]; if (par === -1) continue;
+    if (BODY[o + 4] === 6 && BODY[o + 6]) {
+      // a visitor crosses in about an hour; each pass is another one, from another way (so its path is worked out anew)
+      const L = BODY[o + 11], u = BODY[o + 12] + BODY[o + 13] * t, n = floor(u / (2 * L)), E = (u / (2 * L) - n) * TAU;
+      BODY[o + 9] = BODY[o + 5] * 0.37 + n * 2.39996; BODY[o + 14] = (hash3(sysX + n, sysY, sysZ, 470) - 0.5) * 1.4; BODY[o + 8] = BODY[o + 3] * 40 + 2e5 + 1.2e6 * hash3(sysX, sysY + n, sysZ, 471);
+      cometPos(o, E); const px = CPO[0], py = CPO[1], pz = CPO[2]; cometPos(o, E + 1e-3);
+      const vx = CPO[0] - px, vy = CPO[1] - py, vz = CPO[2] - pz, vl = hypot(vx, vy, vz) || 1, r = hypot(px, py, pz);
+      BODY[o] = scx + px; BODY[o + 1] = scy + py; BODY[o + 2] = scz + pz; VPASS[i] = n;
+      CV[i * 4] = vx / vl; CV[i * 4 + 1] = vy / vl; CV[i * 4 + 2] = vz / vl; CV[i * 4 + 3] = BODY[o + 6] === 1 ? clamp((1.8e6 - r) / 1.3e6, 0, 1) : 0;
+      continue;
+    }
     if (BODY[o + 4] === 6) {
       // Kepler's equation, a few rounds; then which way it moves and how awake it is (the nearer the star, the more)
       const M = BODY[o + 12] + BODY[o + 13] * t, e = BODY[o + 8]; let E = M;
@@ -701,6 +747,7 @@ function spaceUniforms(m) {
     m[k] = scx - CAMU[0]; m[k + 1] = scy - CAMU[1]; m[k + 2] = scz - CAMU[2]; m[k + 3] = BELT[q + 1];
     m[k + 4] = 12; m[k + 5] = BELT[q + 4]; m[k + 6] = BELT[q + 3]; m[k + 7] = BELT[q] / BELT[q + 1];
     m[k + 8] = BELT[q + 2]; m[k + 9] = BELT[q + 5]; m[k + 10] = 0; m[k + 11] = 0; m[k + 12] = m[k + 13] = m[k + 14] = 0;
+    if (BELT[q + 3] === 5) { const g = BELT[q + 6] * 16; m[k + 10] = Math.atan2(BODY[g + 2] - scz, BODY[g] - scx); m[k + 11] = 10 + BODY[g + 14]; }
   }
   for (let s = 0; s < 27 && n < NLIST; s++) {
     const q = s * 6; if (!STARS[q + 3] || hypot(STARS[q] - scx, STARS[q + 1] - scy, STARS[q + 2] - scz) < 1) continue;
@@ -821,7 +868,7 @@ function wonderNear() {
     return BODY[o + 4] === 9 ? wreckName(i).replace(/^T/, 't') + ', a ship adrift: whoever flew it is long gone' : 'A wormhole: fly into it to come out by ' + wormName(i).slice(12);
   return '';
 }
-const cometName = (i) => (BODY[i * 16 + 7] ? 'Sungrazer ' : 'Comet ') + nameOf(sysX, sysY, sysZ, 20 + i);
+const cometName = (i) => BODY[i * 16 + 6] ? visitorName(i) : (BODY[i * 16 + 7] ? 'Sungrazer ' : 'Comet ') + nameOf(sysX, sysY, sysZ, 20 + i);
 // the comet whose gas tail the camera is in ('' if none)
 function cometIn() {
   for (let i = 0, o = 0; i < nBody; i++, o += 16) {

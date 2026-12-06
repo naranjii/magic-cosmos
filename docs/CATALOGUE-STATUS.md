@@ -37,7 +37,7 @@ Worlds of gas with no ground: the camera cannot enter them, and travel stops fou
 
 Giants are added after every other body of a system, so no world, comet or wreck that was there before changes its name or number. A system that already holds sixteen bodies gets none (about one in fourteen).
 
-### Belts (5 classes)
+### Belts (6 classes)
 
 Kept apart from the bodies: a belt has no number and nothing to land on or bump into, so nothing else in a system changed. The sky draws it as a ring of dust round the star, in the plane the worlds circle in, lit by the star and brightest looking back towards it, with gaps and clumps; from within, as a field of rocks (one to a cell of a grid walked along each ray), lumpy, turning, the far ones glinting. Named on the star's card and when the camera enters one. Of some 850 systems round home: about 300 asteroid belts, 280 Kuiper belts and 110 debris discs.
 
@@ -46,8 +46,18 @@ Kept apart from the bodies: a belt has no number and nothing to land on or bump 
 | silicate, carbonaceous, metallic asteroid belt | in half the systems, past the last world and short of the first giant; always metallic round a pulsar | tan, dark sooty or steel-grey dust and rocks; the metallic ones shine where the star catches them |
 | Kuiper belt | far beyond everything, in four systems in ten | thick, pale blue, icy rocks |
 | debris disc | round young blue and white suns, in six in ten of them, instead of a Kuiper belt | a broad thin disc of warm dust glowing in the star's light, no rocks to make out |
+| trojan swarm | on the orbit of the first giant past the worlds, in six in ten systems that have one | two clouds of dark reddish rocks 60 degrees ahead of the giant and behind it, keeping pace with it and rising and falling with its tilted orbit |
 
-The home sun has two: Arsha, a carbonaceous belt between the ice world and Isya, and Shalolo, a Kuiper belt.
+The home sun has three: Arsha, a carbonaceous belt between the ice world and Isya; Shalolo, a Kuiper belt; and the Trojans of Isya.
+
+### Other minor bodies
+
+| Class | How it shows |
+| --- | --- |
+| dwarf planet | in half the Kuiper belts: a small round world of ice (1.5 to 3.5 km) on a tilted orbit inside the belt, a world like any other that can be landed on; named as an ice or buried-ocean dwarf planet |
+| interstellar comet, interstellar object | in one system in five: crosses on a straight path at 8 km a second, about an hour end to end; a comet wakes its tails near the star, a bare rock does not; each pass is a new visitor from another way, with its own name; its card says where it is from and that it will not come back; the orbit overlay draws its path |
+
+Added after everything else, so no body that was there before changes name or number. Of some 850 systems round home: about 180 trojan pairs, 170 dwarf planets and 160 visitors (60 of them bare rock).
 
 ### Already in the game before the brief
 
@@ -55,7 +65,7 @@ Comets (and sungrazers broken up by their star), rogue worlds, wormholes, supern
 
 ## Next, in order
 
-1. **Minor bodies, the rest**: belts are built; still to do: trojans, dwarf planets beyond the last world, single named asteroids and binaries, interstellar visitors.
+1. **Minor bodies, the rest**: single named asteroids, binary and contact-binary asteroids, centaurs, comet swarms.
 2. **Black holes as bodies**: stellar black holes with a disc and jets, binaries, wanderers away from a galaxy's centre.
 3. **Galaxy shapes**: barred, ring, lenticular, dwarf and merging galaxies, as modifiers of the three there are.
 4. **Nebulae**: planetary nebulae and Wolf-Rayet shells round their stars, Bok globules, bubbles.

@@ -392,6 +392,7 @@ function card() {
       row('Moons', nm || 'none'); if (BODY[o + 7]) row('Rings', 'yes'); if (ISLE[i]) row('Sky', 'islands adrift over its sea');
       if (pal !== 4 && (BODY[o + 5] * 0.618) % 1 < 0.45) row('Field', 'strong: auroras at the poles');
     } else if (ty === 3) { row('Kind', MOONK[pal]); row('Radius', howFar(R)); row('Circles', bodyName(BODY[o + 10])); if (BODY[o + 7]) row('Rings', 'yes'); }
+    else if (ty === 6 && pal) { row('Kind', pal === 1 ? 'interstellar comet' : 'interstellar object: bare rock'); row('From', 'another star, long ago'); row('Path', 'open: fast and straight, it will not come back'); row('Speed', howFar(BODY[o + 13]) + ' a second'); if (pal === 1) row('Tails', CV[i * 4 + 3] > 0.05 ? 'out: near the star' : 'asleep: far from the star'); }
     else if (ty === 6) { row('Kind', BODY[o + 7] ? 'comet, broken up by its star' : 'comet'); row('Orbit', (TAU / abs(BODY[o + 13]) / 60).toFixed(0) + ' min, stretched ' + (BODY[o + 8] * 100 | 0) + '%'); row('Tails', CV[i * 4 + 3] > 0.05 ? 'out: near its star' : 'asleep: far from its star'); }
     else if (ty === 7) { row('Kind', 'rogue world: no sun'); row('Radius', howFar(R)); }
     else if (ty === 8) { row('Kind', ['ringworld, broken', 'shell round a star, unfinished', 'row of beacons'][pal]); row('Size', howFar(R * 2)); row('Built by', 'unknown, long gone'); }

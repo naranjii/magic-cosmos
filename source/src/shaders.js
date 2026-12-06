@@ -1385,12 +1385,20 @@ fn giantS(n: vec3f, rd: vec3f, L: vec3f, sd: f32, k: i32, rs: f32, e: f32) -> ve
 // 2 metallic, 3 icy (a Kuiper belt), 4 a disc of dust round a young star. From afar it is a ring of dust lit by the
 // star, gapped and clumped, brightest looking back towards the star (fine dust throws light forwards); from within,
 // a field of rocks all round, each alone in a cell of a grid walked along the ray, those too far to make out glinting.
-const BLC = array<vec3f, 5>(vec3f(.95, .78, .58), vec3f(.5, .42, .36), vec3f(.85, .86, .92), vec3f(.62, .78, 1.), vec3f(1.1, .68, .42));
-const BRC = array<vec3f, 5>(vec3f(.52, .45, .37), vec3f(.24, .21, .19), vec3f(.6, .6, .64), vec3f(.78, .86, .95), vec3f(.6, .45, .35));
-// how much of the belt there is at p (from the system's centre): the ring, its gaps and clumps, thinning off its plane
-fn beltD(p: vec3f, R0: f32, R1: f32, H: f32, sd: f32) -> f32 {
-  let r = length(p.xz); let u = (r - R0) / (R1 - R0); if (u < 0. || u > 1.) { return 0.; }
+const BLC = array<vec3f, 6>(vec3f(.95, .78, .58), vec3f(.5, .42, .36), vec3f(.85, .86, .92), vec3f(.62, .78, 1.), vec3f(1.1, .68, .42), vec3f(.8, .5, .4));
+const BRC = array<vec3f, 6>(vec3f(.52, .45, .37), vec3f(.24, .21, .19), vec3f(.6, .6, .64), vec3f(.78, .86, .95), vec3f(.6, .45, .35), vec3f(.4, .25, .2));
+// how much of the belt there is at p (from the system's centre): the ring, its gaps and clumps, thinning off its plane.
+// tw > 5: trojans, only round the two points 60 degrees either side of a0 (where their giant is), on its orbit, which
+// is tilted by tw - 10 (it rises and falls by that share of its radius as it goes round)
+fn beltD(p0: vec3f, R0: f32, R1: f32, H: f32, sd: f32, a0: f32, tw: f32) -> f32 {
+  var p = p0; let r = length(p.xz); let u = (r - R0) / (R1 - R0); if (u < 0. || u > 1.) { return 0.; }
   let a = atan2(p.z, p.x);
+  if (tw > 5.) {
+    p.y -= (tw - 10.) * sin(a) * r;
+    let d = abs(abs(fract((a - a0) / 6.2831853 + .5) - .5) * 6.2831853 - 1.0471976);
+    let lobe = exp(-d * d / .09) * (.7 + .3 * exp(-pow((u - .5) / .25, 2.)));
+    return lobe * (.55 + .9 * vN(vec3f(u * 7., a * 9., sd))) * exp(-p.y * p.y / (H * H));
+  }
   let gaps = .45 + .55 * ss(.04, .2, abs(fract(u * 5.3 + sd * .13) - .5)) * (.75 + .25 * sin(u * 61. + sd));
   let clump = .55 + .9 * vN(vec3f(u * 9., a * 5., sd));
   return ss(0., .12, u) * ss(1., .7, u) * gaps * clump * exp(-p.y * p.y / (H * H));
@@ -1398,15 +1406,15 @@ fn beltD(p: vec3f, R0: f32, R1: f32, H: f32, sd: f32) -> f32 {
 fn belt(rd: vec3f, c0: vec3f, P: vec4f, Q: vec4f, S: vec4f, px: f32, bt: f32) -> vec3f {
   var c = c0; let o = -P.xyz; let R1 = P.w; let R0 = P.w * Q.w; let H = S.x; let k = i32(Q.z); let sd = Q.y;
   // the dust: along the ray as far as it stays within the slab |y| < 2.5 H and inside the ring's outer edge
-  var ta = 0.; var tb = bt;
-  if (abs(rd.y) > 1e-6) { let ya = (-2.5 * H - o.y) / rd.y; let yb = (2.5 * H - o.y) / rd.y; ta = max(min(ya, yb), 0.); tb = min(max(ya, yb), bt); }
-  else if (abs(o.y) > 2.5 * H) { tb = -1.; }
+  var ta = 0.; var tb = bt; let hs = 2.5 * H + select(0., abs(S.w - 10.) * R1, S.w > 5.);
+  if (abs(rd.y) > 1e-6) { let ya = (-hs - o.y) / rd.y; let yb = (hs - o.y) / rd.y; ta = max(min(ya, yb), 0.); tb = min(max(ya, yb), bt); }
+  else if (abs(o.y) > hs) { tb = -1.; }
   let a2 = dot(rd.xz, rd.xz); let bq = dot(o.xz, rd.xz); let cq = dot(o.xz, o.xz) - R1 * R1; let dc = bq * bq - a2 * cq;
   if (dc > 0. && a2 > 1e-9) { let sq = sqrt(dc); ta = max(ta, (-bq - sq) / a2); tb = min(tb, (-bq + sq) / a2); } else { tb = -1.; }
   if (tb > ta) {
     let dt = (tb - ta) / 12.; var acc = 0.; var tau = 0.;
     for (var j = 0; j < 12 + zi(); j++) {
-      let p = o + rd * (ta + (f32(j) + .5) * dt); let d = beltD(p, R0, R1, H, sd); let r = max(length(p), 1.);
+      let p = o + rd * (ta + (f32(j) + .5) * dt); let d = beltD(p, R0, R1, H, sd, S.z, S.w); let r = max(length(p), 1.);
       let fw = pow(sat(dot(-rd, p / r)), 8.);
       acc += d * min(R0 * R0 / (r * r), 2.) * (.55 + select(.9, 3., k == 4) * fw) * dt; tau += d * dt;
     }
@@ -1415,7 +1423,7 @@ fn belt(rd: vec3f, c0: vec3f, P: vec4f, Q: vec4f, S: vec4f, px: f32, bt: f32) ->
   }
   // the rocks, from within or near the belt (a debris disc's are too fine to make out)
   let rc = length(o.xz);
-  if (k != 4 && abs(o.y) < 3. * H && rc > R0 * .9 && rc < R1 * 1.1) {
+  if (k != 4 && abs(o.y) < hs + .5 * H && rc > R0 * .9 && rc < R1 * 1.1) {
     let cs = 6000.; var cell = floor(o / cs); let st = sign(rd); let ad = max(abs(rd), vec3f(1e-6));
     var tm = ((cell + max(st, vec3f(0.))) * cs - o) / select(rd, vec3f(1e-6), abs(rd) < vec3f(1e-6)); let td = cs / ad;
     tm = select(tm, vec3f(1e30), abs(rd) < vec3f(1e-6));
@@ -1423,7 +1431,7 @@ fn belt(rd: vec3f, c0: vec3f, P: vec4f, Q: vec4f, S: vec4f, px: f32, bt: f32) ->
     for (var j = 0; j < 28 + zi(); j++) {
       if (tc0 > bt) { break; }
       let hh = h3(cell + vec3f(sd * 1.7, sd * .3, 11.)); let C = (cell + .2 + .6 * h3(cell * 1.31 + sd)) * cs;
-      if (hh.x < beltD(C, R0, R1, H, sd) * S.y * .45) {
+      if (hh.x < beltD(C, R0, R1, H, sd, S.z, S.w) * S.y * .45) {
         let rr = cs * (.012 + .09 * pow(hh.y, 4.)); let oc = C - o; let tcc = dot(oc, rd); let d2 = dot(oc, oc) - tcc * tcc;
         let L = normalize(-C); let lit = min(R0 * R0 / dot(C, C), 2.) * 1.8;
         let col = BRC[k] * (.75 + .5 * hh.z); let fade = ss(28. * cs * .95, 28. * cs * .4, tcc);
