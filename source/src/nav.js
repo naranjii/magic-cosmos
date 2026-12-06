@@ -20,7 +20,7 @@ const AP = new Float64Array(4), APS = new Float64Array(6), APS2 = new Float64Arr
 let apS = 0, apB = -1, apSys = '', apName = '', apD = 0, apD0 = 0, apBlur = 0, shk = false, ovOn = false, ovA = 0, ovW = 1, ovH = 1, drew = false;
 const sst = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const sysKey = () => sysX + ',' + sysY + ',' + sysZ;
-const bodyName = (k) => { const o = k * 16, ty = BODY[o + 4], home = !sysX && !sysY && !sysZ; return ty === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9)) : ty === 3 ? moonName(k) : ty === 6 ? cometName(k) : ty === 7 ? nameOf(sysX, sysY, sysZ, 20 + k) + ', rogue world' : ty === 8 ? ruinName(k) : ty === 9 ? wreckName(k) : ty === 10 ? wormName(k) : home && k === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + k); };
+const bodyName = (k) => { const o = k * 16, ty = BODY[o + 4], home = !sysX && !sysY && !sysZ; return ty === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9)) : ty === 3 ? moonName(k) : ty === 6 ? cometName(k) : ty === 7 ? nameOf(sysX, sysY, sysZ, 20 + k) + ', rogue world' : ty === 8 ? ruinName(k) : ty === 9 ? wreckName(k) : ty === 10 ? wormName(k) : ty === 11 ? giantName(k) : home && k === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + k); };
 
 // ---------------------------------------------------------------- input
 canvas.addEventListener('mousedown', (e) => {
@@ -53,7 +53,7 @@ function navKey(e, v) {
     if (c === 'KeyQ') { mapDn = v; return true; } if (c === 'KeyE') { mapUp = v; return true; }
     if (c === 'ShiftLeft' || c === 'ShiftRight') { mapF = v; return true; }
     // C: the middle goes to what is picked; R: back to where you are
-    if (c === 'KeyC') { if (v && sel >= 0) { pickAt(selM, sel); for (let j = 0; j < 3; j++) MPV[3 + j] = PO[j] + PA[j]; } return true; }
+    if (c === 'KeyC') { if (v && sel >= 0) { mapPick(selM, sel); for (let j = 0; j < 3; j++) MPV[3 + j] = PO[j] + PA[j]; } return true; }
     if (c === 'KeyR') { if (v) for (let j = 0; j < 3; j++) MPV[3 + j] = MCM[j]; return true; }
     if (v && (c === 'Enter' || c === 'Space')) { mapGo(); return true; }
     if (v && c === 'KeyN') { closeMap(); return true; }
@@ -213,7 +213,9 @@ function logShow() {
 // ball round each animal.
 const rbF = device.createBuffer({ size: 262144, usage: BU.MAP_READ | BU.COPY_DST }), rbB = device.createBuffer({ size: 131072, usage: BU.MAP_READ | BU.COPY_DST });
 const PF = new Float32Array(65536), PB = new Float32Array(32768), PK = new Float64Array(5);
-let pkBusy = false, pkT = 0, phName = '', pkN = '', pkC = -1, pkD = 0, pkDo = 0, pkX = 0, pkZ = 0;
+let pkBusy = false, pkT = 0, phName = '', pkN = '', pkC = -1, pkD = 0, pkDo = 0, pkX = 0, pkZ = 0, pkQ = -1, pkGen = 0;
+// the animal or being the middle of the view rests on, by kind and place (a readback slot means another one after the next read)
+const PKB = new Float64Array(3);
 // how far off a thing on the ground can be told for what it is: further with the close-up
 const scanR = () => mZ ? 900 : 350;
 function grab(dt) {
@@ -226,12 +228,12 @@ function grab(dt) {
   const x = F[CX], z = F[CZ], b = bound, fl = (UB[95] & 31) > 0, be = UB[95] >= 32 && F[CY] < 1500;
   Promise.all([rbF.mapAsync(GPUMapMode.READ), rbB.mapAsync(GPUMapMode.READ)]).then(() => {
     PF.set(new Float32Array(rbF.getMappedRange())); PB.set(new Float32Array(rbB.getMappedRange())); rbF.unmap(); rbB.unmap();
-    PK[0] = x; PK[1] = z; PK[2] = b; PK[3] = fl ? 1 : 0; PK[4] = be ? 1 : 0; pkBusy = false;
+    PK[0] = x; PK[1] = z; PK[2] = b; PK[3] = fl ? 1 : 0; PK[4] = be ? 1 : 0; pkBusy = false; pkGen++;
   }, () => { pkBusy = false; });
 }
 const CLSI = ['🌳', '🌿', '🍄', '💎', '🏠', '🏠', '🐾', '☺', '🏚', '☗', '⚔', '♜'], CLSN = ['tree', 'bush', 'fungus', 'mineral', 'building', 'building', 'animal', 'being', 'ruin', 'grave', 'battle stone', 'monument'], DOING = ['', ' · grazing', ' · hunting', ' · fleeing', ' · eating'];
 function pickAt() {
-  PH[0] = 0; pkC = -1;
+  PH[0] = 0; pkC = -1; pkQ = -1;
   if (bound < 0 || F[CY] > 1500 || F[CY] < 0.3) return '';
   const R = RB(), ox = F[CX], oy = F[CY], oz = F[CZ], dx = F[FX], dy = F[FY], dz = F[FZ], hl = hypot(dx, dz) || 1e-6, iR = 0.5 / R;
   // (the ground bends away from the camera: lift the ray as much)
@@ -265,7 +267,7 @@ function pickAt() {
       const s = kind | 0, f = s * 16, sc = PB[q + 2], r = max(BEASTS[f] * sc * 0.6, 0.5);
       const ex = PB[q + 4] - ox, ez = PB[q + 5] - oz, hd = ex * ex + ez * ez, ey = PB[q] + (BEASTS[f + 2] + BEASTS[f + 1]) * sc - hd * iR - oy;
       const tc = ex * dx + ey * dy + ez * dz, d2 = hd + ey * ey - tc * tc;
-      if (tc > 0 && tc < best && d2 < r * r) { best = tc - sqrt(r * r - d2); bn = BNAME[s]; bc = 6; doing = PB[q + 3] | 0; if (s === 5 && SHARE.folk.length) { bc = 7; pkX = (floor(PK[0] / 40) - 16 + (i >> 1)) * 4 + (i & 1) + 2 * (j & 1); pkZ = floor(PK[1] / 40) - 16 + (j >> 1); } }
+      if (tc > 0 && tc < best && d2 < r * r) { best = tc - sqrt(r * r - d2); bn = BNAME[s]; bc = 6; doing = PB[q + 3] | 0; pkQ = s; flAt(q, PKB); if (s === 5 && SHARE.folk.length) { bc = 7; pkX = (floor(PK[0] / 40) - 16 + (i >> 1)) * 4 + (i & 1) + 2 * (j & 1); pkZ = floor(PK[1] / 40) - 16 + (j >> 1); } }
     }
   }
   if (best >= 1e9) return '';
@@ -287,6 +289,47 @@ function scanAt() {
   } else if (TGT[0]) toast('Scanned: ' + tgtName);
   else toast('Nothing in the middle of the view to scan');
   cardT = 12;
+  // an animal or a being: the view stays on it as it moves, until the mouse moves
+  if ((pkC === 6 || pkC === 7) && pkQ >= 0 && pkD <= scanR()) follow0();
+}
+// ---------------------------------------------------------------- following what was scanned
+// The animals are read back twice a second (grab); between reads the one followed is carried on along the way it
+// was last seen going, and the view eases towards it. At each read it is found again: the nearest of its kind to
+// where it was. Any turn of the mouse (or a finger) lets go.
+let flK = -1, flB = -1, flG = 0, flT = 0, flN = '';
+const FWP = new Float64Array(3), FWV = new Float64Array(3), FWA = new Float64Array(3);
+// where the beast in readback slot q is: its middle, as pickAt aims at it (flat-map x, height, z)
+function flAt(q, A) { const f = (PB[q + 1] | 0) * 16, sc = PB[q + 2]; A[0] = PB[q + 4]; A[1] = PB[q] + (BEASTS[f + 2] + BEASTS[f + 1]) * sc; A[2] = PB[q + 5]; }
+function follow0() {
+  flK = pkQ; flB = bound; flG = pkGen; flT = 0; flN = pkC === 7 && houseBeing() ? HB.p.n : 'the ' + pkN;
+  FWP.set(PKB); FWA.set(PKB); FWV.fill(0);
+}
+const unfollow = (say) => { if (flK >= 0 && say) toast(say); flK = -1; };
+// the yaw and pitch that look at the one followed, or null when there is none
+const FWY = new Float64Array(2), FWQ = new Float64Array(3);
+function follow(dt) {
+  if (flK < 0) return null;
+  if (bound !== flB || bound < 0 || F[CY] > 1500 || F[CY] < 0.3 || AP[0]) { unfollow(); return null; }
+  flT += dt;
+  if (flG !== pkGen) {
+    // a new read: find it again
+    flG = pkGen; let bd = 900, bq = -1;
+    if (PK[4] && PK[2] === bound) for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) {
+      const q = (j * 128 + i * 2) * 4; if ((PB[q + 1] | 0) !== flK || PB[q + 1] < 0) continue;
+      const ex = PB[q + 4] - FWP[0] - FWV[0] * flT, ez = PB[q + 5] - FWP[2] - FWV[2] * flT, d = ex * ex + ez * ez; if (d < bd) { bd = d; bq = q; }
+    }
+    if (bq < 0) { unfollow('Lost sight of ' + flN); return null; }
+    flAt(bq, FWQ);
+    if (flT > 0.05) for (let k = 0; k < 3; k++) { const v = (FWQ[k] - FWP[k]) / flT; FWV[k] = abs(v) > 40 ? 0 : v; }
+    FWP.set(FWQ); flT = 0;
+  }
+  // carried on along its way (no further than a read and a half), then eased towards
+  const ah = min(flT, 0.75), e = 1 - Math.exp(-dt * 8);
+  for (let k = 0; k < 3; k++) FWA[k] += (FWP[k] + FWV[k] * ah - FWA[k]) * e;
+  // (from where the camera will be once this frame has moved it, so that flying round it does not leave the view behind)
+  const ex = FWA[0] - F[CX] - F[VX] * dt, ez = FWA[2] - F[CZ] - F[VZ] * dt, hd = ex * ex + ez * ez, ey = FWA[1] - hd * 0.5 / RB() - F[CY] - F[VY] * dt;
+  if (hd < 0.25) return null;
+  FWY[0] = atan2(ex, -ez); FWY[1] = atan2(ey, sqrt(hd)); return FWY;
 }
 // The card over the name at the foot of the view: what the middle of the view rests on and its measures. It shows
 // for a while after a scan (F), and whenever the view is held on something.
@@ -338,8 +381,8 @@ function card() {
     const i = TGT[1], o = i * 16, ty = BODY[o + 4], R = BODY[o + 3], pal = BODY[o + 6];
     title = tgtName.split(', ')[0]; here(); sub = howFar(max(hypot(CAMU[0] - BODY[o], CAMU[1] - BODY[o + 1], CAMU[2] - BODY[o + 2]) - R, 0));
     if (ty === 1) {
-      let np = 0; for (let j = 0; j < nBody; j++) if (BODY[j * 16 + 4] === 2) np++;
-      row('Kind', BODY[o + 7] === 2 ? sysKind() : BODY[o + 7] === 3 ? 'white dwarf, feeding on its twin' : sysT === 1 ? 'one of twin suns' : sysKind()); row('Radius', howFar(R)); row('Surface', STK[pal]); if (BODY[o + 7] === 4) row('Light', 'swells and fades, every ' + (TAU / 0.25).toFixed(0) + ' s'); if (BODY[o + 7] === 5) row('Flares', 'great and often'); if (pal === 7 && sysT === 0) row('Wind', 'throwing its gas off'); if (pal === 7 && sysT === 4) row('Field', 'the strongest there is'); row('Worlds', np || 'none');
+      let np = 0, ng = 0; for (let j = 0; j < nBody; j++) if (BODY[j * 16 + 4] === 2) np++; else if (BODY[j * 16 + 4] === 11) ng++;
+      row('Kind', BODY[o + 7] === 2 ? sysKind() : BODY[o + 7] === 3 ? 'white dwarf, feeding on its twin' : sysT === 1 ? 'one of twin suns' : sysKind()); row('Radius', howFar(R)); row('Surface', STK[pal]); if (BODY[o + 7] === 4) row('Light', 'swells and fades, every ' + (TAU / 0.25).toFixed(0) + ' s'); if (BODY[o + 7] === 5) row('Flares', 'great and often'); if (pal === 7 && sysT === 0) row('Wind', 'throwing its gas off'); if (pal === 7 && sysT === 4) row('Field', 'the strongest there is'); row('Worlds', np || 'none'); if (ng) row('Giants', ng);
     } else if (ty === 2) {
       let nm = 0; for (let j = 0; j < nBody; j++) if (BODY[j * 16 + 4] === 3 && BODY[j * 16 + 10] === i) nm++;
       const sea = BODY[o + 9], ice = BODY[o + 15], v = VOLC[i];
@@ -352,6 +395,13 @@ function card() {
     else if (ty === 7) { row('Kind', 'rogue world: no sun'); row('Radius', howFar(R)); }
     else if (ty === 8) { row('Kind', ['ringworld, broken', 'shell round a star, unfinished', 'row of beacons'][pal]); row('Size', howFar(R * 2)); row('Built by', 'unknown, long gone'); }
     else if (ty === 9) { row('Kind', 'derelict ship'); row('Length', howFar(R * 2)); row('Crew', 'none'); }
+    else if (ty === 11) {
+      let nm = 0; for (let j = 0; j < nBody; j++) if (BODY[j * 16 + 4] === 3 && BODY[j * 16 + 10] === i) nm++;
+      row('Kind', bodyKind(i)); row('Radius', howFar(R)); row('Made of', pal === 5 ? 'helium' : pal === 2 || pal === 3 ? 'water, ammonia and methane, under hydrogen' : 'hydrogen and helium');
+      row('Ground', 'none: cloud all the way down'); row('Storms', ['one great red storm, and lightning', 'pale and few', 'hardly any', 'a dark storm, white streaks, lightning', 'its clouds glow with heat', 'hardly any', 'hidden under haze'][pal]);
+      if (pal === 4 || pal === 6) row('Year', (TAU / abs(BODY[o + 13]) / 60).toFixed(0) + ' min: it all but touches its star');
+      row('Moons', nm || 'none'); if (BODY[o + 7]) row('Rings', 'yes');
+    }
     else if (ty === 10) { row('Kind', 'wormhole'); row('Leads to', wormName(i).slice(12)); row('Mouth', howFar(R * 2) + ' wide'); }
   } else if (TGT[0] > 1 && !AP[0]) { title = tgtName.split(', ')[0]; sub = tgtName.split(', ')[1] || ''; }
   const s = title ? `<b>${title}</b><small>${sub}</small><dl>${rows.join('')}</dl>` : '';
@@ -422,7 +472,7 @@ function drawOrbits(a) {
       for (let j = 0; j <= 160; j++) { cometPos(o, j / 160 * TAU); if (proj(scx + CPO[0], scy + CPO[1], scz + CPO[2])) { if (pen) X2.lineTo(PJ[0], PJ[1]); else X2.moveTo(PJ[0], PJ[1]); pen = true; } else pen = false; }
       X2.stroke(); continue;
     }
-    const q = par * 16, col = ty === 2 ? PCOL[BODY[o + 6]] : ty === 1 ? SCOL[BODY[o + 6]] : '#c9c6dc';
+    const q = par * 16, col = ty === 2 ? PCOL[BODY[o + 6]] : ty === 11 ? GNCOL[BODY[o + 6]] : ty === 1 ? SCOL[BODY[o + 6]] : '#c9c6dc';
     X2.strokeStyle = X2.shadowColor = col; X2.globalAlpha = a * (ty === 3 ? 0.4 : 0.75) * (k === bound ? 0.5 : 1);
     ring(par < 0 ? scx : BODY[q], par < 0 ? scy : BODY[q + 1], par < 0 ? scz : BODY[q + 2], BODY[o + 11], BODY[o + 14], ty === 3 ? 72 : 200);
   }
@@ -432,7 +482,7 @@ function drawOrbits(a) {
     const ty = BODY[o + 4]; if (ty === 4 || (k === bound && F[CY] < BODY[o + 3])) continue;
     if (!proj(BODY[o], BODY[o + 1], BODY[o + 2])) continue;
     const r = max(BODY[o + 3] / PJ[2] * ovH * 0.5 / UB[43], 0) + 5 * dpr, sel = TGT[0] === 1 && TGT[1] === k;
-    X2.globalAlpha = a * (sel ? 1 : 0.8); X2.strokeStyle = X2.fillStyle = sel ? '#ffe6a8' : ty === 2 ? PCOL[BODY[o + 6]] : '#e8e2f6';
+    X2.globalAlpha = a * (sel ? 1 : 0.8); X2.strokeStyle = X2.fillStyle = sel ? '#ffe6a8' : ty === 2 ? PCOL[BODY[o + 6]] : ty === 11 ? GNCOL[BODY[o + 6]] : '#e8e2f6';
     X2.beginPath(); X2.arc(PJ[0], PJ[1], r, 0, TAU); X2.stroke();
     if (OVL[k] && (ty !== 3 || sel || r > 9 * dpr)) X2.fillText(OVL[k], PJ[0] + r + 4 * dpr, PJ[1] + 4 * dpr);
   }
@@ -576,7 +626,7 @@ function sysOf(ix, iy, iz) {
     const d = (x, y, z) => hypot(x - HSUN[0], y - HSUN[1], z - HSUN[2]), w = (k, pal, R, ring, orr, inc, ph, moon, sea, volc) => L.push({ n: k === 1 ? 'Home' : nameOf(0, 0, 0, 20 + k), k, kd: worldKind(pal, R, sea, volc, 0, false), pal, R, ring, orr, inc, ph, moon });
     w(5, 4, 5000, 0, 3.4e5, 0.05, 1, 0, 0.46, 1); w(6, 2, 14000, 0, 1.6e6, 0.08, 4, 0, 0.22, 0.15); w(7, 3, 22000, 1, 2.8e6, -0.06, 2.2, 0, 0.42, 0.1);
     w(1, 0, 8000, 0, d(0, -8000, 0), 0, 0.6, 0, 0.4, 0.3); w(2, 1, 2600, 1, d(16000, 26000, -14000), 0.02, 0.75, 2, 0.58, 0.2);
-    return L.sort((a, b) => a.orr - b.orr);
+    return L.concat(giantsOf(0, 0, 0)).sort((a, b) => a.orr - b.orr);
   }
   starOf(ix, iy, iz, STB, 0); if (!STB[3]) return L;
   const h = (k) => hash3(ix, iy, iz, k), ty = STB[5]; let k = ty === 1 || ty === 4 ? 2 : 1, orr = ty === 2 ? 5e5 : ty === 4 ? 5.5e5 : ty === 1 ? 2.2e5 : 1.6e5;
@@ -588,11 +638,11 @@ function sysOf(ix, iy, iz) {
     L.push({ n: nameOf(ix, iy, iz, 20 + k), k, kd: worldKind(pal, R, sea, volc, ty, ty === 2 && !p), pal, R, ring: h(50 + p) < 0.28 ? 1 : 0, orr, inc: (h(100 + p) - 0.5) * 0.3, ph: h(90 + p) * TAU, moon });
     k += 1 + moon;
   }
-  return L;
+  return L.concat(giantsOf(ix, iy, iz)).sort((a, b) => a.orr - b.orr);
 }
 let nsKey = '', nsSys = null, nsN = '', nbR = 0, nbX = 0, nbY = 0, apLand = 0; const NSP = new Float64Array(3);
 // what is picked (of kind m, number s): PO the origin its list counts from, PA where it is from there
-function pickAt(m, s) {
+function mapPick(m, s) {
   if (m === 0) { PO[0] = mcx; PO[1] = mcy; PO[2] = mcz; PA[0] = MS[s * 5]; PA[1] = MS[s * 5 + 1]; PA[2] = MS[s * 5 + 2]; }
   else if (m === 1) { PO[0] = MG[0]; PO[1] = MG[1]; PO[2] = MG[2]; PA[0] = GP[s * 4]; PA[1] = GP[s * 4 + 1]; PA[2] = GP[s * 4 + 2]; }
   else if (m === 2) { PO[0] = wa * GW; PO[1] = wb * GW; PO[2] = wc * GW; PA[0] = WG[s * 6]; PA[1] = WG[s * 6 + 1]; PA[2] = WG[s * 6 + 2]; }
@@ -601,7 +651,7 @@ function pickAt(m, s) {
   else if (m === 6) { const w = nsSys[s], r = w.orr / SYS; PO[0] = NSP[0]; PO[1] = NSP[1]; PO[2] = NSP[2]; PA[0] = cos(w.ph) * r; PA[1] = w.inc * sin(w.ph) * r; PA[2] = sin(w.ph) * r; }
   else { PO[0] = PO[1] = PO[2] = 0; PA[0] = MKP[s * 3]; PA[1] = MKP[s * 3 + 1]; PA[2] = MKP[s * 3 + 2]; }
 }
-// how far from the camera what pickAt found is, in words
+// how far from the camera what mapPick found is, in words
 const pickFar = () => howFar(hypot(PO[0] + PA[0] - MCM[0], PO[1] + PA[1] - MCM[1], PO[2] + PA[2] - MCM[2]) * SYS);
 // Once a frame while the map is open: what has been left behind by the map's middle is worked out again round where
 // it is now (only what is in the picture at this scale, and one list a frame, so moving never stalls)
@@ -664,12 +714,12 @@ function drawMap(a) {
       // (the label of what is picked sits just above the middle: the names keep clear of it)
       const LB = [W2 / 2 - 340 * dpr, H2 / 2 - 16 * dpr, 680 * dpr];
       for (let n = 0; n < nsSys.length; n++) {
-        const w = nsSys[n], r = w.orr / SYS * k; X2.globalAlpha = aB * 0.75; X2.strokeStyle = X2.fillStyle = PCOL[w.pal]; X2.beginPath(); let wx = 0, wy = 0;
+        const w = nsSys[n], r = w.orr / SYS * k; X2.globalAlpha = aB * 0.75; X2.strokeStyle = X2.fillStyle = w.c || PCOL[w.pal]; X2.beginPath(); let wx = 0, wy = 0;
         for (let j = 0; j <= 96; j++) {
           const t = w.ph + j / 96 * TAU, x = cos(t), z = sin(t), z1 = ms * x + mc * z, sx = px + (ms * z - mc * x) * r, sy = py - (mcp2 * w.inc * z - msp * z1) * r;
           if (j) X2.lineTo(sx, sy); else { X2.moveTo(sx, sy); wx = sx; wy = sy; }
         }
-        X2.stroke(); X2.globalAlpha = aB; const rr = clamp(1.6 + w.R / 4500, 2.4, 6.5) * dpr; X2.beginPath(); X2.arc(wx, wy, rr, 0, TAU); X2.fill();
+        X2.stroke(); X2.globalAlpha = aB; const rr = clamp(1.6 + w.R / 4500, 2.4, 6.5) * dpr; X2.beginPath(); X2.arc(wx, wy, w.g ? rr * 1.5 : rr, 0, TAU); X2.fill();
         if (w.ring) { X2.beginPath(); X2.ellipse(wx, wy, rr * 2, rr * 0.7, -0.4, 0, TAU); X2.stroke(); }
         // (as it is, a world can be picked: travel goes to it and down to its ground)
         if (!bub) { const dd = hypot(wx - W2 / 2, wy - H2 / 2); if (dd * 0.6 < bd && aB > 0.5) { bd = dd * 0.6; bs = n; bm = 6; } }
@@ -687,7 +737,7 @@ function drawMap(a) {
         const rx = ro + 16 * dpr, bx = px + rx + tw < W2 - 8 * dpr ? px + rx : max(px - rx - tw, 8 * dpr), by = clamp(py - T.length * lh / 2, 92 * dpr, H2 - 84 * dpr - T.length * lh);
         X2.globalAlpha = aB * 0.75; X2.fillStyle = '#04020c'; X2.fillRect(bx - 6 * dpr, by - 4 * dpr, tw + 6 * dpr, T.length * lh + 6 * dpr); X2.textAlign = 'start';
         for (let j = 0; j < T.length; j++) {
-          X2.globalAlpha = aB; if (j) { X2.fillStyle = PCOL[nsSys[j - 1].pal]; X2.beginPath(); X2.arc(bx + 3 * dpr, by + j * lh + 6 * dpr, 3 * dpr, 0, TAU); X2.fill(); }
+          X2.globalAlpha = aB; if (j) { X2.fillStyle = nsSys[j - 1].c || PCOL[nsSys[j - 1].pal]; X2.beginPath(); X2.arc(bx + 3 * dpr, by + j * lh + 6 * dpr, 3 * dpr, 0, TAU); X2.fill(); }
           X2.fillStyle = j ? '#f6efff' : '#ffe6a8'; X2.globalAlpha = aB * 0.9; X2.fillText(T[j], bx + (j ? 12 : 0) * dpr, by + j * lh + 10 * dpr);
         }
       } else if (hypot(px - W2 / 2, py - H2 / 2) > 60 * dpr) { X2.textAlign = 'center'; X2.fillStyle = '#ffe6a8'; X2.globalAlpha = aB; X2.fillText(nsN, px, py - 12 * dpr); }
@@ -776,13 +826,13 @@ function drawMap(a) {
   if (bs !== sel || bm !== selM) {
     sel = bs; selM = bm; selTxt = '';
     if (sel >= 0) {
-      pickAt(selM, sel); const far = pickFar();
+      mapPick(selM, sel); const far = pickFar();
       if (selM === 0) { const c = sel * 3, x = MC[c], y = MC[c + 1], z = MC[c + 2], here0 = x === sysX && y === sysY && z === sysZ; selTxt = (x || y || z ? nameOf(x, y, z, 9) : 'The home sun') + ', ' + starKind(x, y, z, MS[sel * 5 + 4], MS[sel * 5 + 3]) + (here0 ? ' · this system' : ' · ' + far + ' · click to travel'); }
       if (selM === 1) selTxt = regionOf(round(PO[0] + PA[0]), round(PO[1] + PA[1]), round(PO[2] + PA[2])) + ' of ' + mgName + ' · ' + far + ' · click to travel';
       if (selM === 2) { const q = sel * 6, c = sel * 3; selTxt = galName(WC[c], WC[c + 1], WC[c + 2]).replace(/^t/, 'T') + ', ' + GKIND[WG[q + 4]] + ' · ' + far + ' · click to travel'; }
       if (selM === 4) { const q = sel * 6, c = sel * 3; selTxt = nebName(MNC[c], MNC[c + 1], MNC[c + 2], MNB[q + 4]).replace(/^./, (x) => x.toUpperCase()) + ' · ' + far + ' · click to travel'; }
       if (selM === 3) selTxt = (GWP[sel * 4 + 3] > 0.75 ? 'A supercluster' : 'A thread of galaxies') + ' · ' + far + ' · click to travel';
-      if (selM === 6) { const w = nsSys[sel]; selTxt = w.n + ', ' + w.kd + ' of ' + nsN.split(',')[0] + ' · ' + far + ' · click to travel there and land'; }
+      if (selM === 6) { const w = nsSys[sel]; selTxt = w.n + ', ' + w.kd + ' of ' + nsN.split(',')[0] + ' · ' + far + (w.g ? ' · click to travel there' : ' · click to travel there and land'); }
       if (selM === 5) selTxt = '◆ ' + MKE[sel].e.n + (MKE[sel].more ? ' (and ' + MKE[sel].more + ' more in the logbook)' : '') + ' · ' + far + ' · click to go back there';
     }
   }
@@ -791,7 +841,7 @@ function drawMap(a) {
   X2.beginPath(); X2.arc(W2 / 2, H2 / 2, 7 * dpr, 0, TAU); X2.stroke();
   X2.font = `${12 * dpr}px ui-monospace,Consolas,monospace`; X2.textAlign = 'center'; X2.fillStyle = '#f6efff';
   if (sel >= 0) {
-    pickAt(selM, sel); mo(PO[0], PO[1], PO[2]); const ok = mproj(PA[0], PA[1], PA[2]);
+    mapPick(selM, sel); mo(PO[0], PO[1], PO[2]); const ok = mproj(PA[0], PA[1], PA[2]);
     if (ok) {
       const s = 10 * dpr, ex = PJ[0] - W2 / 2, ey = PJ[1] - H2 / 2, el = hypot(ex, ey); 
       X2.strokeStyle = '#ffe6a8'; X2.strokeRect(PJ[0] - s, PJ[1] - s, 2 * s, 2 * s);
@@ -837,11 +887,11 @@ function closeMap() {
 }
 function mapGo() {
   if (sel < 0) return;
-  pickAt(selM, sel); const gx = PO[0] + PA[0], gy = PO[1] + PA[1], gz = PO[2] + PA[2];
+  mapPick(selM, sel); const gx = PO[0] + PA[0], gy = PO[1] + PA[1], gz = PO[2] + PA[2];
   if (selM === 5) { logGo(MKE[sel].e); closeMap(); return; }
   // a world: to its star first if that is another system (as the logbook goes back to a place), then to the world,
   // then down to its ground
-  if (selM === 6) { const w = nsSys[sel]; logGo({ n: w.n, k: [1, w.k, 0, 0], s: nsKey, b: w.k }); apLand = 1; closeMap(); return; }
+  if (selM === 6) { const w = nsSys[sel]; logGo({ n: w.n, k: [1, w.k, 0, 0], s: nsKey, b: w.k }); apLand = w.g ? 0 : 1; closeMap(); return; }
   if (selM === 4) { const c = sel * 3; AP[0] = 5; AP[1] = MNC[c]; AP[2] = MNC[c + 1]; AP[3] = MNC[c + 2]; }
   else if (selM === 0) { const c = sel * 3; AP[0] = 2; AP[1] = MC[c]; AP[2] = MC[c + 1]; AP[3] = MC[c + 2]; }
   else if (selM === 1) {

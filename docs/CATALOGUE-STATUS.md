@@ -23,21 +23,35 @@ Tracks the brief in [CATALOGUE.md](CATALOGUE.md). "Built" means it can be found 
 
 Composition (lava, magma ocean, chthonian, iron, ice, buried ocean, water, ocean, desert, sulfur, violet, volcanic) joined to size (dwarf planet, world, super-Earth, mega-Earth): 48 combinations occur. The innermost world of a red giant is chthonian; the worlds of a pulsar are iron. Modifiers already in the scan card: rings, moons, auroras, islands adrift, ice caps, volcanoes.
 
+### Giant planets (10 classes)
+
+Worlds of gas with no ground: the camera cannot enter them, and travel stops four radii off. Cloud in bands round the axis the rings lie about, each band sliding past its neighbours; storms that last; lightning on the night side of the stormy ones. About half the systems have one or two, mostly beyond the last world. The home system has one, far out: Isya.
+
+| Class | How it shows |
+| --- | --- |
+| gas giant, warm Jupiter, cold Jupiter (by how far out) | tan and brown with a great red storm, or pale gold; 2 to 4 moons, the innermost often volcanic; rings on nearly half |
+| ice giant, sub-Neptune (by size) | calm cyan, or deep blue with a dark storm and white streaks of high cloud |
+| hot Jupiter, hot Neptune | close in to a plain sun: dark cloud whose belts glow with heat; a year of under an hour |
+| puffy planet, super-puff | close in and swollen: pale pink haze, larger than any other |
+| helium planet | pearl grey, round white dwarfs |
+
+Giants are added after every other body of a system, so no world, comet or wreck that was there before changes its name or number. A system that already holds sixteen bodies gets none (about one in fourteen).
+
 ### Already in the game before the brief
 
 Comets (and sungrazers broken up by their star), rogue worlds, wormholes, supernova remnants, seven kinds of nebula, four kinds of moon, spiral, elliptical and irregular galaxies with a black hole at the centre, galaxy clusters, the cosmic web with its threads, superclusters and voids, ruins and derelict ships.
 
 ## Next, in order
 
-1. **Giant planets**: gas giants and ice giants as bodies that cannot be landed on, banded, with storms, rings and several moons; hot Jupiters close to their star.
-2. **Minor bodies**: asteroid belts and debris discs round stars, trojans, dwarf planets beyond the last world, interstellar visitors.
-3. **Black holes as bodies**: stellar black holes with a disc and jets, binaries, wanderers away from a galaxy's centre.
-4. **Galaxy shapes**: barred, ring, lenticular, dwarf and merging galaxies, as modifiers of the three there are.
-5. **Nebulae**: planetary nebulae and Wolf-Rayet shells round their stars, Bok globules, bubbles.
-6. **Happenings**: supernovae seen from afar, tidal disruption, gravitational lensing, bursts.
-7. **Moons**: cryovolcanic, captured and shepherd moons, binary moons.
+1. **Minor bodies**: asteroid belts and debris discs round stars, trojans, dwarf planets beyond the last world, interstellar visitors.
+2. **Black holes as bodies**: stellar black holes with a disc and jets, binaries, wanderers away from a galaxy's centre.
+3. **Galaxy shapes**: barred, ring, lenticular, dwarf and merging galaxies, as modifiers of the three there are.
+4. **Nebulae**: planetary nebulae and Wolf-Rayet shells round their stars, Bok globules, bubbles.
+5. **Happenings**: supernovae seen from afar, tidal disruption, gravitational lensing, bursts.
+6. **Moons**: cryovolcanic, captured and shepherd moons, binary moons.
 
 ## Left out on purpose, for now
 
 - Tidally locked and eyeball worlds: the worlds turn, and a name without the look would be untrue.
+- Flying down into a giant's clouds: they are a ball seen from outside, not a place.
 - Black dwarfs and quark stars: nothing to see that a white dwarf or pulsar does not already show.

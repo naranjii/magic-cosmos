@@ -758,6 +758,7 @@ function frame(now) {
       lkx += jx * 1.5 * dt; lky += jy * dt;
     }
     // mouse look through two cascaded low-pass stages
+    const handOn = mdx !== 0 || mdy !== 0 || tId >= 0; // (any turn of the mouse lets go of what the view follows)
     const kq = 1 - exp(-dt * 30); lkx += mdx * 0.0037 * TANH; lky += mdy * 0.0037 * TANH; mdx = 0; mdy = 0;
     const ax = lkx * kq, ay = lky * kq; lkx -= ax; lky -= ay; l2x += ax; l2y += ay;
     const dyw = l2x * kq, dpt = l2y * kq; l2x -= dyw; l2y -= dpt;
@@ -765,6 +766,8 @@ function frame(now) {
     const nb = universe(F[TIME]), Rb = RB(), PERb = TAU * Rb;
     F[NEARB] = nb; F[ROLL] *= exp(-dt * 2.2);
     let yaw = F[YAW] + dyw, pitch = F[PIT] - dpt; pitch = pitch < -1.55 ? -1.55 : pitch > 1.55 ? 1.55 : pitch;
+    // after F on an animal or a being the view stays on it (nav.js): turned round by the shortest way, then held on it
+    if (handOn) unfollow(); else { const fy = follow(dt); if (fy) { let d = fy[0] - yaw; d -= TAU * round(d / TAU); const dp = fy[1] - pitch, kf2 = abs(d) < 0.2 && abs(dp) < 0.2 ? 1 : 1 - exp(-dt * 8); yaw += d * kf2; pitch += dp * kf2; l2x = l2y = lkx = lky = 0; } }
     // The higher, the faster: 7 / 26 m/s in the water, six times that above the islands. From 1.4 km up the speed is set
     // by how far the nearest surface is, and grows a little faster than that distance: the emptier it gets the faster
     // you go, and you slow down again as you arrive. Between stars that is a few thousand km a second.

@@ -1317,13 +1317,76 @@ fn wreck(rd: vec3f, P: vec3f, R: f32, n: vec3f, sd: f32, px: f32, bt: f32, L: ve
   col += vec3f(1., .75, .4) * step(.996, h3(floor(q * vec3f(90., 70., 70.)) + sd).y) * (.6 + .4 * sin(g.cam.w * 3. + pn * 40.)) * 1.5;
   return vec4f(col, 1.);
 }
+// A giant planet: no ground, only cloud in bands round the axis its rings lie about, each band sliding past its
+// neighbours, with storms that last and lightning on the night side. k: 0 tan and brown with a great red storm, 1 pale
+// gold, 2 calm cyan, 3 deep blue with a dark storm and white streaks, 4 scorched (its clouds glow), 5 pearl, 6 puffed
+// up in pale haze. Three colours each: the dark belts, the bright zones, the storm. e: a pixel's width on the ball.
+const GNT = array<vec3f, 21>(
+  vec3f(.40, .22, .12), vec3f(.86, .74, .57), vec3f(.80, .20, .08),
+  vec3f(.60, .47, .27), vec3f(.92, .81, .55), vec3f(.97, .93, .82),
+  vec3f(.33, .64, .70), vec3f(.55, .86, .87), vec3f(.92, .98, .98),
+  vec3f(.07, .16, .58), vec3f(.18, .36, .88), vec3f(.02, .04, .20),
+  vec3f(.04, .025, .035), vec3f(.15, .06, .05), vec3f(1., .4, .1),
+  vec3f(.58, .58, .63), vec3f(.87, .87, .92), vec3f(.97, .97, 1.),
+  vec3f(.68, .46, .60), vec3f(.92, .76, .83), vec3f(1., .9, .95));
+fn gturn(n: vec3f, a: f32) -> vec3f { let c = cos(a); let s = sin(a); return n * c + cross(BAX, n) * s + BAX * dot(BAX, n) * (1. - c); }
+fn giantS(n: vec3f, rd: vec3f, L: vec3f, sd: f32, k: i32, rs: f32, e: f32) -> vec3f {
+  let t = g.cam.w; let y = dot(n, BAX); let calm = select(1., .3, k == 2 || k == 5 || k == 6);
+  let nb = 5. + 5. * fract(sd * .371); let bi = y * nb; let sp = sin(bi * 1.7 + sd);
+  // the whole turns; each band slides at its own speed (the clouds are looked up twice, half a beat apart, and the two
+  // blended, so the sliding never winds them up)
+  let base = t * .006; let ph = fract(t / 500. + vec2f(0., .5)); let wq = 1. - abs(2. * ph - 1.);
+  let m0 = gturn(n, base + sp * ph.x * 2.); let m1 = gturn(n, base + sp * ph.y * 2.);
+  let w = vN(m0 * 5. + sd) * wq.x + vN(m1 * 5. + sd + 7.) * wq.y;
+  let fine = ss(.03, .006, e);
+  let w2 = (vN(m0 * vec3f(14.) + sd * 2.) * wq.x + vN(m1 * vec3f(14.) + sd * 2. + 7.) * wq.y) * fine + .5 * (1. - fine);
+  let bv = .5 + .5 * sin(bi * 3.14159 + ((w - .5) * 2.6 + (w2 - .5) * 1.2) * calm + sin(bi * .7 + sd) * 1.5);
+  var alb = mix(GNT[k * 3], GNT[k * 3 + 1], ss(.25, .75, bv));
+  // thin streaks along the bands, and festoons where a belt meets a zone
+  let st = vN(vec3f(y * 70., w * 3., sd)) * fine + .5 * (1. - fine);
+  alb *= (.82 + .36 * st * mix(1., .4, 1. - calm)) * (1. - .25 * calm * ss(.35, .5, bv) * ss(.65, .5, bv) * ss(.5, .75, w2));
+  // the poles darker and bluer
+  alb = mix(alb, alb * vec3f(.6, .68, .85), ss(.6, .95, abs(y)));
+  // storms: ovals that turn with their own band; the first a great one on the giants that have it
+  for (var j = 0; j < 3 + zi(); j++) {
+    let hh = h3(vec3f(sd, f32(j) * 3.7, 2.)); let ys = (hh.x - .5) * 1.1; let big = select(.35, 1., j == 0 && (k == 0 || k == 3));
+    if (calm < .5 && j > 0) { break; }
+    let r = (.05 + .05 * hh.z) * (1. + 1.4 * big) * select(1., .5, calm < .5);
+    let ms = gturn(n, base + sin(ys * nb * 1.7 + sd) * t * .004 - hh.y * 6.283);
+    let e1 = normalize(cross(BAX, vec3f(0., 0., 1.))); let cc = normalize(e1 * sqrt(1. - ys * ys) + BAX * ys);
+    let dy = y - ys; let dv = ms - cc; let dh = sqrt(max(dot(dv, dv) - dy * dy, 0.));
+    let q = vec2f(dh, dy * 1.9) / r; let d2 = dot(q, q);
+    if (d2 < 4.) {
+      let sw = .5 + .5 * sin(atan2(q.y, dot(dv, cross(BAX, cc)) / r) * 2. + sqrt(d2) * 7. - t * .05);
+      let sc = mix(GNT[k * 3 + 2], select(GNT[k * 3 + 1], GNT[k * 3], k == 3), .25 * sw);
+      alb = mix(alb, sc, exp(-d2 * 1.6) * mix(.55, .95, big) * ss(.6, .1, e / r * 3.));
+    }
+  }
+  // (a deep-blue giant's white streaks of high cloud)
+  if (k == 3) { alb = mix(alb, vec3f(.9, .95, 1.), ss(.72, .8, vN(vec3f(m0.x * 3., y * 26., m0.z * 3.) + sd)) * .7 * fine); }
+  let lit = ss(-.1, .45, dot(n, L)) * (1. - .7 * rs); let mu = sat(dot(n, -rd));
+  var c = alb * (lit * 1.05 + .006) * (.45 + .55 * pow(mu, .45));
+  // lightning in the storm bands of the night side
+  if (k == 0 || k == 3) {
+    let cell = floor(m0 * 26.); let fl = h3(cell + floor(t * 2.5) * .37 + sd);
+    c += vec3f(.75, .85, 1.) * step(.9965, fl.x) * ss(.45, .6, w) * (1. - lit) * fine * 3. * (1. - ss(.5, .9, abs(y)));
+  }
+  // scorched: the belts glow from within, brightest where the star stands overhead
+  if (k == 4) {
+    let hot = ss(.75, .2, bv) * (.35 + .9 * w2 * w);
+    c += vec3f(1.5, .36, .06) * hot * (.35 + .5 * ss(-.3, 1., dot(n, L))) + vec3f(1.5, .6, .25) * pow(sat(dot(n, L)), 4.) * .12;
+  }
+  // the haze at the limb
+  let rim = select(select(vec3f(.9, .75, .55), vec3f(.4, .7, 1.), k == 2 || k == 3), select(vec3f(1., .45, .2), vec3f(1., .8, .9), k == 6), k == 4 || k == 6);
+  return c + rim * pow(1. - mu, select(3., 1.6, k == 6)) * (.06 + lit) * select(.7, 1.2, k == 6);
+}
 // c0: what is behind; nothing further than tmax is drawn
 fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
   var c = c0; var bt = tmax; var bi = -1; var ba = 0.; let n = i32(g.bn.x); let t = g.cam.w;
   for (var i = 0; i < n; i++) {
     let P = g.bd[i * 4]; let Q = g.bd[i * 4 + 1]; let ty = i32(Q.x);
     let b = dot(P.xyz, rd);
-    if ((ty > 3 && ty != 6 && ty != 7) || ty > 7 || (b < 0. && dot(P.xyz, P.xyz) > P.w * P.w)) { continue; }
+    if ((ty > 3 && ty != 6 && ty != 7 && ty != 11) || (b < 0. && dot(P.xyz, P.xyz) > P.w * P.w)) { continue; }
     let dm = length(cross(P.xyz, rd));
     if (ty == 1 && b > 0.) {
       // a sun's corona; from far away a steady point of light to steer by
@@ -1381,21 +1444,23 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
     else {
       var rs = 0.;
       if (Q.w > .5) { let sr = -dot(p, BAX) / dot(L, BAX); if (sr > 0.) { rs = ringA(length(p + L * sr) / P.w); } }
-      bc = planetC(nr, rd, P.w, u32(Q.y), S.x, S.y, i32(Q.z), L, rs, 1., S.z, S.w);
+      if (ty == 11) { bc = giantS(nr, rd, L, Q.y, i32(Q.z), rs, px * max(bt, 0.) / P.w); } else {
+      bc = planetC(nr, rd, P.w, u32(Q.y), S.x, S.y, i32(Q.z), L, rs, 1., S.z, S.w); }
     }
     c = mix(c, bc, ba);
   }
   for (var i = 0; i < n; i++) {
     let P = g.bd[i * 4]; let Q = g.bd[i * 4 + 1]; let ty = i32(Q.x);
-    if ((ty == 2 || ty == 5 || ty == 3) && Q.w > .5) {
+    if ((ty == 2 || ty == 5 || ty == 3 || ty == 11) && Q.w > .5) {
       // a ring, in the planet's shadow on the far side
       let dn = dot(rd, BAX); let tr = dot(P.xyz, BAX) / dn;
       if (tr > 0. && tr < bt) {
         let q = rd * tr - P.xyz; let r = length(q) / P.w;
         if (r < 2.5) {
-          let L = g.bd[i * 4 + 3].xyz; let qs = dot(q, L); let b = i32(Q.z) * 9;
+          let L = g.bd[i * 4 + 3].xyz; let qs = dot(q, L); let b = select(i32(Q.z), 0, ty == 11) * 9;
           let sh = select(1., ss(P.w * .93, P.w * 1.07, length(q - L * qs)), qs < 0.);
           var rc = mix(PALS[b + 5], PALS[b + 7], ss(1.4, 2.3, r)); if (ty == 3) { rc = mix(vec3f(.75, .8, .9), vec3f(.9, .7, .5), fract(Q.y * .37)); }
+          if (ty == 11) { let gk = i32(Q.z) * 3; rc = mix(GNT[gk + 1], mix(GNT[gk], vec3f(.8, .82, .9), .4), ss(1.4, 2.3, r)) * 1.2; }
           c = mix(c, rc * (.06 + sh) * .7, ringA(r) * (.55 + .35 * sin(r * 97.)) * ss(2.4, 2.2, r) * ss(0., .04, abs(dn)));
         }
       }

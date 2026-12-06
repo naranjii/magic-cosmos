@@ -247,7 +247,15 @@ function worldKind(pal, R, sea, volc, st, first) {
   const b = R < 4500 ? 'dwarf planet' : R > 19000 ? 'mega-Earth' : R > 13000 ? 'super-Earth' : 'world';
   return (a ? a + ' ' : '') + b;
 }
-const bodyKind = (i) => worldKind(BODY[i * 16 + 6], BODY[i * 16 + 3], BODY[i * 16 + 9], VOLC[i], sysT, i === 1);
+// The class of a giant planet (body kind 11), from its look, its size and how far out it circles. Looks: 0 tan and brown
+// with a great red storm, 1 pale gold, 2 calm cyan, 3 deep blue with a dark storm, 4 scorched by its star, 5 pearl
+// (helium, round a white dwarf), 6 puffed up by its star's heat.
+const GNCOL = ['#d9b48a', '#ecd9a0', '#8fd6d8', '#4f74e0', '#e0562e', '#e6e6f0', '#e8b8cc'];
+function giantKind(pal, R, orr) {
+  return pal === 4 ? (R > 28000 ? 'hot Jupiter' : 'hot Neptune') : pal === 6 ? (R > 58000 ? 'super-puff' : 'puffy planet') : pal === 5 ? 'helium planet'
+    : pal > 1 ? (R < 20000 ? 'sub-Neptune' : 'ice giant') : orr < 1.5e6 ? 'warm Jupiter' : orr > 6e6 ? 'cold Jupiter' : 'gas giant';
+}
+const bodyKind = (i) => BODY[i * 16 + 4] === 11 ? giantKind(BODY[i * 16 + 6], BODY[i * 16 + 3], BODY[i * 16 + 11]) : worldKind(BODY[i * 16 + 6], BODY[i * 16 + 3], BODY[i * 16 + 9], VOLC[i], sysT, i === 1);
 function addBody(x, y, z, R, type, seed, pal, ring, amp, sea, par, orr, ph, sp, inc, ice = 0, volc = 0) {
   const o = nBody * 16; BODY[o + 15] = ice; VOLC[nBody] = volc;
   // home and the water world have one; of the others, four in ten that are neither scorched nor frozen all over
@@ -273,6 +281,57 @@ function cometPos(o, E) {
   const a = BODY[o + 11], e = BODY[o + 8], w = BODY[o + 9], i = BODY[o + 14];
   const x = a * (cos(E) - e), y = a * sqrt(1 - e * e) * sin(E), u = x * cos(w) - y * sin(w), v = x * sin(w) + y * cos(w);
   CPO[0] = u; CPO[1] = v * sin(i); CPO[2] = v * cos(i);
+}
+// Giant planets (kind 11): worlds of gas with no ground to land on, banded with cloud, with storms, often rings and
+// several moons. Most circle beyond the last world, where it is cold enough for them to gather: gas giants, ice giants
+// and the small sub-Neptunes; round a white dwarf, a planet of helium. A few have wandered in close to their star and
+// are scorched or puffed up by it. They are added after everything else, so no other body's number changes; which of
+// its system's giants one is, is kept in amp (o+8): its name follows from that.
+// o1, oN: the orbits of the first and last world; par: what they circle (as the worlds do)
+function addGiants(ix, iy, iz, o1, oN, par) {
+  const h = (k) => hash3(ix, iy, iz, k), col = TS[4], rs = TS[3];
+  if (sysT === 4 || col === 5 || h(250) >= (sysT === 0 ? 0.55 : sysT === 1 ? 0.4 : sysT === 2 ? 0.45 : 0.3) * (col === 9 ? 0.6 : 1)) return;
+  let gi = 0;
+  const put = (R, pal, ring, orr, nm) => {
+    if (nBody >= 16) return;
+    const k = addBody(0, 0, 0, R, 11, 800 + gi * 17 + (h(260 + gi) * 90 | 0), pal, ring, gi, 0, par, orr, h(263 + gi) * TAU, (h(266 + gi) < 0.5 ? -240 : 240) / orr, (h(269 + gi) - 0.5) * 0.24);
+    // (its moons: the innermost of a gas giant often volcanic, kneaded by it; the others of any kind)
+    for (let m = 0; m < nm && nBody < 16; m++) {
+      const q = gi * 4 + m, mk = h(280 + q);
+      addBody(0, 0, 0, R * (0.022 + 0.04 * h(292 + q)), 3, 40 + q * 3 + (h(304 + q) * 50 | 0), !m && pal < 2 && mk < 0.5 ? 2 : mk < 0.4 ? 0 : mk < 0.75 ? 1 : mk < 0.85 ? 2 : 3, 0, 0, 0, k,
+        R * ((ring ? 2.9 : 2.3) + 1.1 * m + 0.5 * h(316 + q)), h(328 + q) * TAU, (h(340 + q) < 0.85 ? 0.05 : -0.05) / (1.5 + m), (h(352 + q) - 0.5) * 0.3);
+    }
+    gi++;
+  };
+  // close in, round a plain sun that is not too large
+  // (not where something was built round the star: its orbit would run through it)
+  let built = false; for (let i = 0; i < nBody; i++) if (BODY[i * 16 + 4] === 8 && BODY[i * 16 + 6] < 2) built = true;
+  if (sysT === 0 && rs < 25000 && !built && h(251) < 0.22) {
+    const u = h(253), R = u < 0.5 ? 30000 + 14000 * h(256) : u < 0.7 ? 20000 + 6000 * h(256) : 50000 + 14000 * h(256);
+    put(R, u < 0.7 ? 4 : 6, 0, min(rs * 2.5 + R + 3e4 + 3e4 * h(252), o1 * 0.72), 0);
+  }
+  let orr = oN;
+  for (let j = 0, n = 1 + (h(254) < 0.35 ? 1 : 0); j < n; j++) {
+    orr *= 1.5 + 0.7 * h(255 + j); if (orr > 1.3e7) break;
+    const u = h(258 + j), v = h(272 + j), w = h(274 + j);
+    if (sysT === 3) put(26000 + 14000 * v, 5, w < 0.3 ? 1 : 0, orr, 1 + (h(276 + j) * 1.99 | 0));
+    else if (u < 0.5) put(30000 + 20000 * v, h(278 + j) < 0.6 ? 0 : 1, w < 0.45 ? 1 : 0, orr, 2 + (h(276 + j) * 2.99 | 0));
+    else if (u < 0.85) put(21000 + 9000 * v, h(278 + j) < 0.5 ? 2 : 3, w < 0.3 ? 1 : 0, orr, 1 + (h(276 + j) * 1.99 | 0));
+    else put(15000 + 4500 * v, h(278 + j) < 0.5 ? 2 : 3, w < 0.15 ? 1 : 0, orr, h(276 + j) * 1.99 | 0);
+  }
+}
+const giantName = (i) => nameOf(sysX, sysY, sysZ, 60 + BODY[i * 16 + 8]);
+// The giants of the system in cell (ix, iy, iz), for the far map, without making that system the camera's: the system
+// is filled, read, and the camera's own put back.
+function giantsOf(ix, iy, iz) {
+  const sv = [nBody, sysX, sysY, sysZ, sysT, scx, scy, scz], b = BODY.slice(), v = VOLC.slice(), il = ISLE.slice(), ts = TS.slice(), wm = WMT.slice(), L = [];
+  fillSystem(ix, iy, iz);
+  for (let i = 0, o = 0; i < nBody; i++, o += 16) if (BODY[o + 4] === 11) {
+    let moon = 0; for (let j = 0; j < nBody; j++) if (BODY[j * 16 + 4] === 3 && BODY[j * 16 + 10] === i) moon++;
+    L.push({ n: giantName(i), k: i, kd: bodyKind(i), pal: BODY[o + 6], c: GNCOL[BODY[o + 6]], g: 1, R: BODY[o + 3], ring: BODY[o + 7], orr: BODY[o + 11], inc: BODY[o + 14], ph: BODY[o + 12], moon });
+  }
+  [nBody, sysX, sysY, sysZ, sysT, scx, scy, scz] = sv; BODY.set(b); VOLC.set(v); ISLE.set(il); TS.set(ts); WMT.set(wm);
+  return L;
 }
 // Wormholes: some systems have a mouth, and its twin is in another system on the same line of cells (so each end finds
 // the other from where it is, and nothing is stored): a few dozen cells off, or, on some lines, across the galaxy.
@@ -319,6 +378,13 @@ function fillSystem(ix, iy, iz) {
     addWorm(0, 0, 0);
     addBody(0, 0, 0, 900, 9, 77, 0, 0, 0.6, 0.5, 6, 14000 * 2.4, 1, 0.012, 0.3, 0.62);         // a derelict ship round the desert world
     addComets(0, 0, 0);
+    // a gas giant far out, with a great red storm and three moons, the innermost volcanic
+    if (nBody < 16) {
+      const k = addBody(0, 0, 0, 42000, 11, 811, 0, 0, 0, 0, 0, 6.4e6, 5.2, 240 / 6.4e6, 0.04);
+      if (nBody < 16) addBody(0, 0, 0, 1500, 3, 41, 2, 0, 0, 0, k, 42000 * 2.5, 0.5, 0.034, 0.05);
+      if (nBody < 16) addBody(0, 0, 0, 2300, 3, 44, 1, 0, 0, 0, k, 42000 * 3.7, 2.6, 0.02, -0.08);
+      if (nBody < 16) addBody(0, 0, 0, 1900, 3, 47, 0, 0, 0, 0, k, 42000 * 5, 4.4, 0.014, 0.12);
+    }
     return;
   }
   const h = (k) => hash3(ix, iy, iz, k), rs = TS[3]; let par = 0;
@@ -332,9 +398,9 @@ function fillSystem(ix, iy, iz) {
   // (and what a single star does as it is watched: 4 a variable, 5 a flare star)
   else addBody(scx, scy, scz, rs, 1, 1, TS[4], sysT === 3 ? 1 : sysT === 4 ? 2 : [0, 4, 5][starVar(ix, iy, iz, sysT, TS[4])], 0, 0, -1, 0, 0, 0, 0);
   if (sysT === 4) addBody(scx, scy, scz, 4e5, 4, h(7) * 50, 0, 0, 0, 0, -1, 0, 0, 0, 0);
-  let orr = sysT === 2 ? 5e5 : sysT === 4 ? 5.5e5 : sysT === 1 ? 2.2e5 : 1.6e5;
+  let orr = sysT === 2 ? 5e5 : sysT === 4 ? 5.5e5 : sysT === 1 ? 2.2e5 : 1.6e5, o1 = 0;
   for (let p = 0, np = 2 + (h(8) * 3.99 | 0); p < np && nBody < 14; p++) {
-    orr *= 1.5 + h(10 + p);
+    orr *= 1.5 + h(10 + p); if (!p) o1 = orr;
     const R = 3000 + 21000 * h(20 + p) * h(30 + p), ring = h(50 + p) < 0.28 ? 1 : 0;
     // water: an ocean world (almost all sea), a dry one, or between; ice from the poles, all over on an ice world;
     // a scorched world has lava for seas and is all volcanoes
@@ -381,6 +447,7 @@ function fillSystem(ix, iy, iz) {
     }
     if (ok) { addBody(x, y, z, 4000 + 12000 * h(184), 7, 400 + (h(185) * 50 | 0), 3, 0, 1, 0.3, -1, 0, 0, 0, 0); break; }
   }
+  addGiants(ix, iy, iz, o1, orr, par);
 }
 // where every body of the current system is at time t
 function moveBodies(t) {
@@ -512,7 +579,7 @@ function spaceMove(vx, vy, vz, yaw, pitch, dt) {
   mrows(F[CX], F[CZ], R); camU(F[CY]);
   toU(vx, vy, vz); let px = CAMU[0] + DIRU[0] * dt, py = CAMU[1] + DIRU[1] * dt, pz = CAMU[2] + DIRU[2] * dt;
   const ux = DIRU[0], uy = DIRU[1], uz = DIRU[2];
-  for (let i = 0, q = 0; i < nBody; i++, q += 16) if (i !== bound && BODY[q + 4] < 4) {
+  for (let i = 0, q = 0; i < nBody; i++, q += 16) if (i !== bound && (BODY[q + 4] < 4 || BODY[q + 4] === 11)) {
     const dx = px - BODY[q], dy = py - BODY[q + 1], dz = pz - BODY[q + 2], rr = BODY[q + 3] + 4, d = sqrt(dx * dx + dy * dy + dz * dz);
     if (d < rr) { const s = rr / (d > 1e-3 ? d : 1e-3); px = BODY[q] + dx * s; py = BODY[q + 1] + dy * s; pz = BODY[q + 2] + dz * s; }
   }
@@ -526,7 +593,7 @@ function spaceMove(vx, vy, vz, yaw, pitch, dt) {
 // in free space: moves the camera by the velocity (in space), keeping it out of suns, moons and planets
 function freeMove(vx, vy, vz, dt) {
   let px = PU[0] + vx * dt, py = PU[1] + vy * dt, pz = PU[2] + vz * dt;
-  for (let i = 0, q = 0; i < nBody; i++, q += 16) if (BODY[q + 4] < 4) {
+  for (let i = 0, q = 0; i < nBody; i++, q += 16) if (BODY[q + 4] < 4 || BODY[q + 4] === 11) {
     const dx = px - BODY[q], dy = py - BODY[q + 1], dz = pz - BODY[q + 2], rr = BODY[q + 3] + 4, d = sqrt(dx * dx + dy * dy + dz * dz);
     if (d < rr) { const k = rr / (d > 1e-3 ? d : 1e-3); px = BODY[q] + dx * k; py = BODY[q + 1] + dy * k; pz = BODY[q + 2] + dz * k; }
   }
@@ -733,7 +800,7 @@ function label() {
     const t = BODY[o + 4], home = !sysX && !sysY && !sysZ;
     if (t === 4) continue;
     see(BODY[o], BODY[o + 1], BODY[o + 2], t === 6 ? BODY[o + 3] * 30 : BODY[o + 3], t === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9) + ', ' + sysKind()) : t === 3 ? moonName(i) : t === 6 ? cometName(i) : t === 7 ? nameOf(sysX, sysY, sysZ, 20 + i) + ', rogue world' : t === 8 ? ruinName(i) : t === 9 ? wreckName(i) : t === 10 ? wormName(i)
-      : home && i === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + i) + ', ' + bodyKind(i), i === bound && F[CY] < 0.3 * BODY[o + 3], 1, i, 0, 0);
+      : t === 11 ? giantName(i) + ', ' + bodyKind(i) : home && i === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + i) + ', ' + bodyKind(i), i === bound && F[CY] < 0.3 * BODY[o + 3], 1, i, 0, 0);
   }
   const ix = round(CAMU[0] / SYS), iy = round(CAMU[1] / SYS), iz = round(CAMU[2] / SYS);
   for (let k = 0; k < 27; k++) {
