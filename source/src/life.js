@@ -325,9 +325,9 @@ function panel(i) {
     h += `<p class=nt>${home ? 'The home system' : nameOf(sysX, sysY, sysZ, 9)}, ${home ? 'yellow dwarf' : sysKind()}, in ${regionOf(sysX, sysY, sysZ)}${nGL && glIn > 0.01 ? ` of ${galName(GL[13], GL[14], GL[15])}, ${gk === 'elliptical' ? 'an' : 'a'} ${gk} galaxy` : ''}. O draws its orbits over the view; N opens the far map.</p><table>`;
     for (let k = 0, q = 0; k < nBody; k++, q += 16) {
       const ty = BODY[q + 4]; if (ty === 4) continue;
-      const nm = ty === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9)) : ty === 3 ? 'moon' : ty === 11 ? giantName(k) : home && k === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + k);
+      const nm = ty === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9)) : ty === 3 ? 'moon' : ty === 11 ? giantName(k) : ty === 13 ? holeName(k) : home && k === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + k);
       const d = hypot(BODY[q] - CAMU[0], BODY[q + 1] - CAMU[1], BODY[q + 2] - CAMU[2]) - BODY[q + 3];
-      h += `<tr${k === i ? ' class=on' : ''}><td><i class=dt style="background:${ty === 1 ? SCOL[BODY[q + 6]] : ty === 3 ? '#bbb' : ty === 11 ? GNCOL[BODY[q + 6]] : PCOL[BODY[q + 6]]}"></i>${ty === 3 ? '&nbsp;&nbsp;' : ''}${nm}</td><td>${ty === 2 || ty === 11 ? bodyKind(k) : ty === 1 ? 'star' : ''}</td><td>${(BODY[q + 3] / 1000).toFixed(1)} km</td><td>${d < 50 ? 'here' : howFar(d)}</td></tr>`;
+      h += `<tr${k === i ? ' class=on' : ''}><td><i class=dt style="background:${ty === 1 ? SCOL[BODY[q + 6]] : ty === 3 ? '#bbb' : ty === 11 ? GNCOL[BODY[q + 6]] : PCOL[BODY[q + 6]]}"></i>${ty === 3 ? '&nbsp;&nbsp;' : ''}${nm}</td><td>${ty === 2 || ty === 11 ? bodyKind(k) : ty === 13 ? holeKind(k) : ty === 1 ? 'star' : ''}</td><td>${(BODY[q + 3] / 1000).toFixed(1)} km</td><td>${d < 50 ? 'here' : howFar(d)}</td></tr>`;
     }
     h += '</table>';
   }

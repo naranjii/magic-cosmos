@@ -20,7 +20,7 @@ const AP = new Float64Array(4), APS = new Float64Array(6), APS2 = new Float64Arr
 let apS = 0, apB = -1, apSys = '', apName = '', apD = 0, apD0 = 0, apBlur = 0, shk = false, ovOn = false, ovA = 0, ovW = 1, ovH = 1, drew = false;
 const sst = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const sysKey = () => sysX + ',' + sysY + ',' + sysZ;
-const bodyName = (k) => { const o = k * 16, ty = BODY[o + 4], home = !sysX && !sysY && !sysZ; return ty === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9)) : ty === 3 ? moonName(k) : ty === 6 ? cometName(k) : ty === 7 ? nameOf(sysX, sysY, sysZ, 20 + k) + ', rogue world' : ty === 8 ? ruinName(k) : ty === 9 ? wreckName(k) : ty === 10 ? wormName(k) : ty === 11 ? giantName(k) : home && k === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + k); };
+const bodyName = (k) => { const o = k * 16, ty = BODY[o + 4], home = !sysX && !sysY && !sysZ; return ty === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9)) : ty === 3 ? moonName(k) : ty === 6 ? cometName(k) : ty === 7 ? nameOf(sysX, sysY, sysZ, 20 + k) + ', rogue world' : ty === 8 ? ruinName(k) : ty === 9 ? wreckName(k) : ty === 10 ? wormName(k) : ty === 11 ? giantName(k) : ty === 13 ? holeName(k) : home && k === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + k); };
 
 // ---------------------------------------------------------------- input
 canvas.addEventListener('mousedown', (e) => {
@@ -116,7 +116,7 @@ function pilot(dt) {
     let X, Y, Z, R, stop;
     if (k === 1) {
       if (sysKey() !== apSys) { AP[0] = 0; return false; }
-      const o = AP[1] * 16; X = BODY[o]; Y = BODY[o + 1]; Z = BODY[o + 2]; R = BODY[o + 3]; stop = BODY[o + 4] === 1 ? R * 25 : BODY[o + 4] === 6 ? R * 60 : BODY[o + 4] > 8 ? R * 4 : R * 1.35; if (BODY[o + 4] === 6) arr = stop * 0.3;
+      const o = AP[1] * 16; X = BODY[o]; Y = BODY[o + 1]; Z = BODY[o + 2]; R = BODY[o + 3]; stop = BODY[o + 4] === 1 ? R * 25 : BODY[o + 4] === 6 ? R * 60 : BODY[o + 4] === 13 ? R * 60 : BODY[o + 4] > 8 ? R * 4 : R * 1.35; if (BODY[o + 4] === 6) arr = stop * 0.3;
     } else if (k === 2) {
       starOf(AP[1], AP[2], AP[3], APS, 0); X = APS[0]; Y = APS[1]; Z = APS[2]; R = APS[3];
       if (!R) { AP[0] = 0; return false; }
@@ -403,6 +403,15 @@ function card() {
       row('Ground', 'none: cloud all the way down'); row('Storms', ['one great red storm, and lightning', 'pale and few', 'hardly any', 'a dark storm, white streaks, lightning', 'its clouds glow with heat', 'hardly any', 'hidden under haze'][pal]);
       if (pal === 4 || pal === 6) row('Year', (TAU / abs(BODY[o + 13]) / 60).toFixed(0) + ' min: it all but touches its star');
       row('Moons', nm || 'none'); if (BODY[o + 7]) row('Rings', 'yes');
+    }
+    else if (ty === 13) {
+      row('Kind', holeKind(i)); row('Horizon', howFar(R * 2) + ' across'); row('Mass', 'about ' + max(3, round(R / 90)) + ' suns');
+      row('Disc', pal === 0 ? 'faint: fed only by the thin gas it drifts through' : 'hot gas spiralling in, ' + howFar(R * 30) + ' across');
+      if (pal === 1) row('Feeds on', 'its star: a stream of gas pulled off it');
+      if (pal === 2) { const j = holeMate(i), sp = j >= 0 ? abs(BODY[(BODY[o + 10] >= 0 ? i : j) * 16 + 13]) : 0; if (j >= 0) row('Partner', holeName(j) + (sp ? ', round each other every ' + (TAU / sp).toFixed(0) + ' s' : '')); row('Fate', 'to spiral in and merge, one day'); }
+      if (pal === 0) row('Alone', 'no star: what is left of one that died');
+      row('Jets', BODY[o + 7] ? 'two, out along its axis, near the speed of light' : 'none');
+      row('Nearest', 'three horizons: nothing nearer comes back');
     }
     else if (ty === 10) { row('Kind', 'wormhole'); row('Leads to', wormName(i).slice(12)); row('Mouth', howFar(R * 2) + ' wide'); }
   } else if (TGT[0] > 1 && !AP[0]) { title = tgtName.split(', ')[0]; sub = tgtName.split(', ')[1] || ''; }

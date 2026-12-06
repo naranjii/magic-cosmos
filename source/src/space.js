@@ -381,6 +381,44 @@ function addVisitor(ix, iy, iz) {
   const h = (k) => hash3(ix, iy, iz, k); if (h(430) >= 0.2 || nBody >= 16) return;
   addBody(0, 0, 0, 400 + 900 * h(431), 6, 440 + (h(432) * 60 | 0), h(433) < 0.65 ? 1 : 2, 0, 0, 0, -2, 1.4e7, h(434) * 2.8e7, 8000, 0);
 }
+// Black holes (kind 13), after everything else (so no body's number changes). R is the horizon's radius; the disc of
+// gas falling in reaches out to fifteen of those. Its axis, the way its jets point, is kept in amp, sea and ice (o+8,
+// o+9, o+15) as the ruins keep theirs; how bright its disc is, in the volcanism. Palette: 0 a wanderer, alone far out
+// between the stars, its disc faint, fed only by the thin gas it passes through; 1 one feeding on its star (an X-ray
+// binary), circling it close and pulling a stream of gas off it; 2 one of a pair circling each other. Ring 1: jets.
+function addHoles(ix, iy, iz) {
+  const h = (k) => hash3(ix, iy, iz, k);
+  // feeding on the star: round the big hot blue suns, where a star once heavy enough has already died
+  const pf = sysT === 0 ? (TS[4] === 1 ? 0.25 : TS[4] === 7 ? 0.3 : TS[4] === 6 ? 0.05 : 0) : 0;
+  if (pf && h(480) < pf && nBody < 16) {
+    const rs = 450 + 450 * h(481), ax = (h(482) - 0.5) * 0.3, az = (h(483) - 0.5) * 0.3, l = hypot(ax, 1, az);
+    addBody(0, 0, 0, rs, 13, 600 + (h(484) * 90 | 0), 1, h(485) < 0.5 ? 1 : 0, ax / l, 1 / l, 0, BODY[3] * 2.6 + rs * 16, h(486) * TAU, h(487) < 0.5 ? -0.005 : 0.005, 0.04, az / l, 1.3);
+  }
+  // a wanderer, far out (where this star stays clearly the nearest, as for a rogue world; four tries); some are pairs
+  if (h(490) < 0.06 && nBody < 16) for (let tr = 0; tr < 4; tr++) {
+    const u = h(491 + tr * 7) * 2 - 1, a = h(492 + tr * 7) * TAU, s = sqrt(1 - u * u), d = (0.22 + 0.12 * h(493 + tr * 7)) * SYS;
+    const x = scx + s * cos(a) * d, y = scy + u * d, z = scz + s * sin(a) * d; let ok = true;
+    for (let k = 0; k < 27 && ok; k++) {
+      if (k === 13) continue;
+      starOf(ix + k % 3 - 1, iy + (k / 3 | 0) % 3 - 1, iz + (k / 9 | 0) - 1, RS, 0);
+      if (RS[3] && 0.75 * hypot(x - RS[0], y - RS[1], z - RS[2]) < d) ok = false;
+    }
+    if (!ok) continue;
+    const rs = 600 + 800 * h(520), pair = h(521) < 0.3 && nBody < 15, uu = h(522) * 2 - 1, aa = h(523) * TAU, sq = sqrt(1 - uu * uu);
+    if (pair) {
+      const ax = (h(524) - 0.5) * 0.2, az = (h(525) - 0.5) * 0.2, l = hypot(ax, 1, az);
+      const k = addBody(x, y, z, rs, 13, 690 + (h(526) * 60 | 0), 2, 0, ax / l, 1 / l, -1, 0, 0, 0, 0, az / l, 0.55);
+      addBody(0, 0, 0, rs * (0.55 + 0.35 * h(527)), 13, 750 + (h(528) * 60 | 0), 2, 0, ax / l, 1 / l, k, rs * 34, h(529) * TAU, h(530) < 0.5 ? -0.03 : 0.03, 0.02, az / l, 0.55);
+    } else addBody(x, y, z, rs, 13, 690 + (h(526) * 60 | 0), 0, h(531) < 0.15 ? 1 : 0, sq * cos(aa), uu, -1, 0, 0, 0, 0, sq * sin(aa), 0.3);
+    break;
+  }
+}
+const HOLEK = ['wandering black hole', 'X-ray binary', 'binary black hole'];
+const holeKind = (i) => { const o = i * 16; return BODY[o + 6] === 1 && BODY[o + 7] ? 'microquasar' : HOLEK[BODY[o + 6]]; };
+// (one feeding on its star is named after it, as the first X-ray source found there; a pair, A and B)
+const holeName = (i) => { const o = i * 16, pal = BODY[o + 6], p = BODY[o + 10]; return pal === 1 ? nameOf(sysX, sysY, sysZ, 9) + ' X-1' : nameOf(sysX, sysY, sysZ, 160 + (pal === 2 && p >= 0 ? p : i)) + (pal === 2 ? (p >= 0 ? ' B' : ' A') : ''); };
+// the other of a pair
+const holeMate = (i) => { const p = BODY[i * 16 + 10]; if (p >= 0) return p; for (let j = 0; j < nBody; j++) if (BODY[j * 16 + 4] === 13 && BODY[j * 16 + 10] === i) return j; return -1; };
 const visitorName = (i) => 'Visitor ' + nameOf(sysX + VPASS[i], sysY, sysZ, 140 + i);
 const beltName = (b) => BELT[b * 8 + 3] === 5 ? 'the Trojans of ' + giantName(BELT[b * 8 + 6]) : nameOf(sysX, sysY, sysZ, 90 + b);
 // the belt the camera is in (-1: none): within its ring and its thickness
@@ -525,7 +563,7 @@ function fillSystem(ix, iy, iz) {
     if (ok) { addBody(x, y, z, 4000 + 12000 * h(184), 7, 400 + (h(185) * 50 | 0), 3, 0, 1, 0.3, -1, 0, 0, 0, 0); break; }
   }
   addGiants(ix, iy, iz, o1, orr, par);
-  addBelts(ix, iy, iz); addDwarfs(ix, iy, iz, par); addVisitor(ix, iy, iz);
+  addBelts(ix, iy, iz); addDwarfs(ix, iy, iz, par); addVisitor(ix, iy, iz); addHoles(ix, iy, iz);
 }
 // where every body of the current system is at time t
 function moveBodies(t) {
@@ -667,8 +705,8 @@ function spaceMove(vx, vy, vz, yaw, pitch, dt) {
   mrows(F[CX], F[CZ], R); camU(F[CY]);
   toU(vx, vy, vz); let px = CAMU[0] + DIRU[0] * dt, py = CAMU[1] + DIRU[1] * dt, pz = CAMU[2] + DIRU[2] * dt;
   const ux = DIRU[0], uy = DIRU[1], uz = DIRU[2];
-  for (let i = 0, q = 0; i < nBody; i++, q += 16) if (i !== bound && (BODY[q + 4] < 4 || BODY[q + 4] === 11)) {
-    const dx = px - BODY[q], dy = py - BODY[q + 1], dz = pz - BODY[q + 2], rr = BODY[q + 3] + 4, d = sqrt(dx * dx + dy * dy + dz * dz);
+  for (let i = 0, q = 0; i < nBody; i++, q += 16) if (i !== bound && (BODY[q + 4] < 4 || BODY[q + 4] === 11 || BODY[q + 4] === 13)) {
+    const dx = px - BODY[q], dy = py - BODY[q + 1], dz = pz - BODY[q + 2], rr = BODY[q + 3] * (BODY[q + 4] === 13 ? 3 : 1) + 4, d = sqrt(dx * dx + dy * dy + dz * dz);
     if (d < rr) { const s = rr / (d > 1e-3 ? d : 1e-3); px = BODY[q] + dx * s; py = BODY[q + 1] + dy * s; pz = BODY[q + 2] + dz * s; }
   }
   const cp = cos(pitch); toU(cp * sin(yaw), sin(pitch), -cp * cos(yaw));
@@ -681,8 +719,8 @@ function spaceMove(vx, vy, vz, yaw, pitch, dt) {
 // in free space: moves the camera by the velocity (in space), keeping it out of suns, moons and planets
 function freeMove(vx, vy, vz, dt) {
   let px = PU[0] + vx * dt, py = PU[1] + vy * dt, pz = PU[2] + vz * dt;
-  for (let i = 0, q = 0; i < nBody; i++, q += 16) if (BODY[q + 4] < 4 || BODY[q + 4] === 11) {
-    const dx = px - BODY[q], dy = py - BODY[q + 1], dz = pz - BODY[q + 2], rr = BODY[q + 3] + 4, d = sqrt(dx * dx + dy * dy + dz * dz);
+  for (let i = 0, q = 0; i < nBody; i++, q += 16) if (BODY[q + 4] < 4 || BODY[q + 4] === 11 || BODY[q + 4] === 13) {
+    const dx = px - BODY[q], dy = py - BODY[q + 1], dz = pz - BODY[q + 2], rr = BODY[q + 3] * (BODY[q + 4] === 13 ? 3 : 1) + 4, d = sqrt(dx * dx + dy * dy + dz * dz);
     if (d < rr) { const k = rr / (d > 1e-3 ? d : 1e-3); px = BODY[q] + dx * k; py = BODY[q + 1] + dy * k; pz = BODY[q + 2] + dz * k; }
   }
   PU[0] = px; PU[1] = py; PU[2] = pz;
@@ -895,7 +933,7 @@ function label() {
   for (let i = 0, o = 0; i < nBody; i++, o += 16) {
     const t = BODY[o + 4], home = !sysX && !sysY && !sysZ;
     if (t === 4) continue;
-    see(BODY[o], BODY[o + 1], BODY[o + 2], t === 6 ? BODY[o + 3] * 30 : BODY[o + 3], t === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9) + ', ' + sysKind()) : t === 3 ? moonName(i) : t === 6 ? cometName(i) : t === 7 ? nameOf(sysX, sysY, sysZ, 20 + i) + ', rogue world' : t === 8 ? ruinName(i) : t === 9 ? wreckName(i) : t === 10 ? wormName(i)
+    see(BODY[o], BODY[o + 1], BODY[o + 2], t === 6 ? BODY[o + 3] * 30 : t === 13 ? BODY[o + 3] * 15 : BODY[o + 3], t === 13 ? holeName(i) + ', ' + holeKind(i) : t === 1 ? (home ? 'The sun' : nameOf(sysX, sysY, sysZ, 9) + ', ' + sysKind()) : t === 3 ? moonName(i) : t === 6 ? cometName(i) : t === 7 ? nameOf(sysX, sysY, sysZ, 20 + i) + ', rogue world' : t === 8 ? ruinName(i) : t === 9 ? wreckName(i) : t === 10 ? wormName(i)
       : t === 11 ? giantName(i) + ', ' + bodyKind(i) : home && i === 1 ? 'Home' : nameOf(sysX, sysY, sysZ, 20 + i) + ', ' + bodyKind(i), i === bound && F[CY] < 0.3 * BODY[o + 3], 1, i, 0, 0);
   }
   const ix = round(CAMU[0] / SYS), iy = round(CAMU[1] / SYS), iz = round(CAMU[2] / SYS);

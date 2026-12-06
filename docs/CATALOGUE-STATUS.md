@@ -59,6 +59,17 @@ The home sun has three: Arsha, a carbonaceous belt between the ice world and Isy
 
 Added after everything else, so no body that was there before changes name or number. Of some 850 systems round home: about 180 trojan pairs, 170 dwarf planets and 160 visitors (60 of them bare rock).
 
+### Black holes (4 classes)
+
+| Class | Where | How it shows |
+| --- | --- | --- |
+| X-ray binary | round one in four blue giants and three in ten Wolf-Rayet stars (a few white stars) | circles its star close and pulls a stream of gas off it into a hot disc; named after its star, "X-1" |
+| microquasar | half of those | the same, with two jets of blue light out along its axis, knotted, the one coming toward the camera brighter |
+| wandering black hole | one system in twenty, far out between the stars where a rogue world might be | alone, a fainter disc fed by the thin gas it drifts through; a few throw out jets |
+| binary black hole | three in ten of the wanderers | two black holes circling each other every few minutes, each with its own disc; named A and B |
+
+Near each one the light really bends (the same code as the black holes at the galaxies' hearts): the sky behind is twisted round a black shadow, the far side of the disc shows over and under it. Nothing comes nearer than three horizons. The scan card gives its kind, horizon, mass, disc, what it feeds on, its partner, its jets. Of some 1,370 systems round home: about 44 feeding on their star (27 of all the holes with jets), 43 wanderers and 15 pairs.
+
 ### Already in the game before the brief
 
 Comets (and sungrazers broken up by their star), rogue worlds, wormholes, supernova remnants, seven kinds of nebula, four kinds of moon, spiral, elliptical and irregular galaxies with a black hole at the centre, galaxy clusters, the cosmic web with its threads, superclusters and voids, ruins and derelict ships.
@@ -66,11 +77,10 @@ Comets (and sungrazers broken up by their star), rogue worlds, wormholes, supern
 ## Next, in order
 
 1. **Minor bodies, the rest**: single named asteroids, binary and contact-binary asteroids, centaurs, comet swarms.
-2. **Black holes as bodies**: stellar black holes with a disc and jets, binaries, wanderers away from a galaxy's centre.
-3. **Galaxy shapes**: barred, ring, lenticular, dwarf and merging galaxies, as modifiers of the three there are.
-4. **Nebulae**: planetary nebulae and Wolf-Rayet shells round their stars, Bok globules, bubbles.
-5. **Happenings**: supernovae seen from afar, tidal disruption, gravitational lensing, bursts.
-6. **Moons**: cryovolcanic, captured and shepherd moons, binary moons.
+2. **Galaxy shapes**: barred, ring, lenticular, dwarf and merging galaxies, as modifiers of the three there are.
+3. **Nebulae**: planetary nebulae and Wolf-Rayet shells round their stars, Bok globules, bubbles.
+4. **Happenings**: supernovae seen from afar, tidal disruption, gravitational lensing, bursts.
+5. **Moons**: cryovolcanic, captured and shepherd moons, binary moons.
 
 ## Left out on purpose, for now
 

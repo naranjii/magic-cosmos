@@ -985,6 +985,16 @@ fn nebula(rd: vec3f, i: i32, jit: f32) -> vec4f {
 // crosses the plane of its galaxy between 3 and 14 rs it meets the disc of hot gas falling in, brighter on the side
 // that turns toward the camera; bent over and under the hole, the far side of the disc shows round it too.
 // Returns the bent direction and how much of the sky behind shows; the disc's light is added to E.
+// a black hole's two jets, along its axis N both ways from P: how much of them the ray meets before bt (rs its horizon)
+fn jet(rd: vec3f, P: vec3f, N: vec3f, rs: f32, bt: f32) -> f32 {
+  let bb = dot(rd, N); let den = 1. - bb * bb; if (den < 1e-6) { return 0.; }
+  let d = dot(rd, -P); let e = dot(N, -P); let t = (bb * e - d) / den; let s = (e - bb * d) / den;
+  if (t < 0. || t > bt) { return 0.; }
+  let m = length(-P + rd * t - N * s); let a = abs(s) / rs; let w = rs * (.25 + a * .03);
+  // (knots of brighter gas running out along them; the one coming toward the camera brighter)
+  let kn = .55 + .9 * pow(.5 + .5 * sin(a * .3 - g.cam.w * 2.5), 6.);
+  return exp(-m * m / (w * w)) * ss(2.5, 7., a) * ss(160., 50., a) * kn * (1. + .7 * sign(s) * dot(N, -rd)) * sqrt(rs / w) / sqrt(max(den, .02));
+}
 fn bhole(rd: vec3f, P: vec3f, rs: f32, nn: vec3f, E: ptr<function, vec3f>) -> vec4f {
   var x = -P / rs; let b = dot(x, rd); let r0 = dot(x, x); let m2 = r0 - b * b;
   if (m2 > 1600. || (b > 0. && r0 > 1600.)) { return vec4f(rd, 1.); }
@@ -1666,6 +1676,28 @@ fn bodies(rd: vec3f, c0: vec3f, px: f32, tmax: f32) -> vec3f {
       }
     }
     if (ty == 12) { c = belt(rd, c, P, Q, g.bd[i * 4 + 2], px, bt); }
+    if (ty == 13 && dot(P.xyz, P.xyz) < P.w * P.w * 1e13) {
+      // A black hole of a star's mass. Near it the light bends (bhole, as round a galaxy's heart): the sky behind is
+      // drawn twisted round its shadow; something solid behind it only darkens. Its disc of gas, brighter on the side
+      // turning toward the camera; one feeding on its star draws a stream off it; some throw out two jets.
+      let S = g.bd[i * 4 + 2]; let N = normalize(S.xyz); let b = dot(P.xyz, rd); let dm = length(cross(P.xyz, rd));
+      if (b > 0. && b < bt) {
+        if (dm < 40. * P.w) {
+          var E = vec3f(0.); let l = bhole(rd, P.xyz, P.w, N, &E); let k = ss(40., 30., dm / P.w);
+          // (only the sky behind is bent: the glow laid over it, of a star near, stays, darkened in the shadow)
+          if (bi < 0) { c = (c - c0) * mix(1., l.w, k) + mix(c0, space(l.xyz, true, vec3f(1.)) * l.w, k); } else { c *= mix(1., l.w, k); }
+          c += E * S.w;
+        }
+        // (from far, a point of its disc's light to find it by)
+        c += vec3f(1., .62, .35) * exp(-pow(dm / (b * px * 1.5), 2.)) * ss(3., .8, 15. * P.w / (b * px)) * S.w * 2.;
+      }
+      if (Q.w > .5) { c += vec3f(.55, .72, 1.3) * jet(rd, P.xyz, N, P.w, bt) * 1.6 * S.w; }
+      if (Q.z > .5 && Q.z < 1.5 && dot(P.xyz, P.xyz) < P.w * P.w * 1e10) {
+        let D = g.bd[0].xyz; let Rd = g.bd[0].w; let ab = normalize(P.xyz - D); let tg = normalize(cross(N, ab));
+        let st = D + ab * Rd * .95; let en = P.xyz + tg * P.w * 13.; let ln = length(en - st);
+        c += vec3f(1., .72, .5) * ctail(rd, en, (st - en) / ln, tg * .2, ln * 1.02, P.w * .7, .012, bt, 3.) * 1.4;
+      }
+    }
   }
   return c;
 }
