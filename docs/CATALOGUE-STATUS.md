@@ -93,6 +93,17 @@ The shape follows from hash keys of its own, so no galaxy moved, changed kind or
 
 The first three are centred on a real star and named after it ("Tuno planetary nebula"); they are found among the stars within three star cells of the camera, so they come into view as one nears them. The star's card has a Nebula row, the far map's text for the star says it is in one, the label can be travelled to, and entering one says so. Globules come from keys of their own in cells that held nothing, so no nebula and no star changed. Older free-floating planetary nebulae are still there. Within 30 star cells of home: about 1,100 planetary nebulae round stars (half of them two-lobed), 930 bubbles and 590 Wolf-Rayet nebulae; about one Bok globule to every two of the other nebulae.
 
+### Happenings (4)
+
+| Happening | When and where | How it shows |
+| --- | --- | --- |
+| supernova seen from afar | in each block of 40 star cells, in six of every ten slots of eight minutes | a star 10 to 300 light-years off flares in seconds, stays bright a minute, fades over five, blue-white turning yellow then red, with a cross of light; always a star that is now a pulsar in its remnant (the light took years to arrive), so it can be travelled to and the remnant is there |
+| gamma-ray burst | in four of every ten slots of four minutes, anywhere | a violet-white flash from far off, gone in seconds, an afterglow for half a minute |
+| tidal disruption | in a galaxy, in about a third of the slots of ten minutes | the black hole at the galaxy's heart flares blue as a star is torn apart, fading over two minutes; it can be travelled to |
+| gravitational lensing | four in ten of the great ellipticals (which are all in clusters) | blue arcs of a galaxy far behind, bent round the elliptical half its radius out; its label says so |
+
+Only the brightest happening at a time is drawn, as a point beyond everything else in the sky. A note names each when it starts. They are worked out from the game clock and where the camera is (the supernova's star by its block), so nothing is stored and two players at the same place and time see the same one.
+
 ### Already in the game before the brief
 
 Comets (and sungrazers broken up by their star), rogue worlds, wormholes, supernova remnants, seven kinds of nebula, four kinds of moon, spiral, elliptical and irregular galaxies with a black hole at the centre, galaxy clusters, the cosmic web with its threads, superclusters and voids, ruins and derelict ships.
@@ -100,8 +111,7 @@ Comets (and sungrazers broken up by their star), rogue worlds, wormholes, supern
 ## Next, in order
 
 1. **Minor bodies, the rest**: single named asteroids, binary and contact-binary asteroids, centaurs, comet swarms.
-2. **Happenings**: supernovae seen from afar, tidal disruption, gravitational lensing, bursts.
-3. **Moons**: cryovolcanic, captured and shepherd moons, binary moons.
+2. **Moons**: cryovolcanic, captured and shepherd moons, binary moons.
 
 ## Left out on purpose, for now
 

@@ -77,6 +77,8 @@ function galaxyOf(a, b, c, G) {
   let sh = 0;
   if (ty === 1) { if (h(14) < 0.03 + 0.15 * f) sh = 5; else { const s = h(13); sh = s < 0.3 ? 1 : s < 0.38 ? 2 : s < 0.52 ? 3 : 0; } }
   else if (h(13) < (ty === 2 ? 0.3 : 0.45)) sh = 4;
+  // (some large ellipticals, all in clusters, are heavy enough to bend the light of a galaxy far behind them into arcs)
+  else if (ty === 2 && h(15) < 0.4) sh = 6;
   G[14] = sh;
   if (sh === 1 || sh === 5) G[8] = 2;
   if (sh === 5) G[9] = 3.2;
@@ -176,6 +178,62 @@ function galList() {
   }
   cand.sort((p, q) => q[0] - p[0]);
   for (const [, a, b, c] of cand.slice(0, 16)) { galaxyOf(a, b, c, GG); for (let k = 0; k < 13; k++) GL[nGL * 16 + k] = GG[k]; GL[nGL * 16 + 13] = a; GL[nGL * 16 + 14] = b; GL[nGL * 16 + 15] = c; GLS[nGL] = GG[14]; nGL++; }
+}
+// ---------------------------------------------------------------- happenings
+// Things that happen, by the clock and by where the camera is, so they are the same for everyone at the same time and
+// place; nothing is stored. Only the brightest one now is drawn (HP: where from the camera in star cells, kind; how
+// bright, how far through, seed). Kinds:
+// 1 a supernova: in each block of 40 star cells, now and then the light of a star's death arrives. The star is always
+//   one that is now a pulsar in its remnant (light takes years to come; fly there and the shell is what you find).
+//   It flares in seconds, is brighter than all the galaxy for a minute, and fades over five, yellowing and reddening.
+// 2 a gamma-ray burst: a flash from a galaxy far off, gone in seconds, an afterglow a little longer.
+// 3 a star torn apart by the black hole at the heart of the camera's galaxy: a flare there that fades over two minutes.
+const HP = new Float32Array(8), HPS = new Float64Array(6), HPX = { slot: NaN, bx: NaN, by: 0, bz: 0, cell: null, key: '', name: '', tk: 0, ta: 0, tb: 0, tc: 0, said: '' };
+const HPB = 40;
+function happen() {
+  const T = F[TIME], cx = CAMU[0] / SYS, cy = CAMU[1] / SYS, cz = CAMU[2] / SYS;
+  let best = 0, bk = '', bn = '', bt = [0, 0, 0, 0], said = '';
+  HP.fill(0);
+  // the supernova of this block, this slot of eight minutes
+  const sl = floor(T / 480), bx = floor(cx / HPB), by = floor(cy / HPB), bz = floor(cz / HPB);
+  if (sl !== HPX.slot || bx !== HPX.bx || by !== HPX.by || bz !== HPX.bz) {
+    HPX.slot = sl; HPX.bx = bx; HPX.by = by; HPX.bz = bz; HPX.cell = null;
+    if (hash3(bx + sl * 7, by, bz, 301) < 0.6) for (let k = 0; k < 120; k++) {
+      const x = bx * HPB + floor(hash3(sl, k, bx, 302 + by) * HPB), y = by * HPB + floor(hash3(sl, k, by, 303 + bz) * HPB), z = bz * HPB + floor(hash3(sl, k, bz, 304 + bx) * HPB);
+      starOf(x, y, z, HPS, 0); if (HPS[3] && HPS[5] === 4) { HPX.cell = [x, y, z, HPS[0] / SYS, HPS[1] / SYS, HPS[2] / SYS]; break; }
+    }
+  }
+  if (HPX.cell) {
+    const [x, y, z, px, py, pz] = HPX.cell, t = T - (sl * 480 + 30 + 120 * hash3(sl, bx, by, 305 + bz)), d = hypot(px - cx, py - cy, pz - cz);
+    if (t > 0 && t < 400 && d > 2) {
+      const env = min(1, t / 6) * Math.exp(-max(0, t - 60) / 90), I = clamp(1500 / (d * d), 0.8, 8) * env;
+      if (I > best) { best = I; HP[0] = px - cx; HP[1] = py - cy; HP[2] = pz - cz; HP[3] = 1; HP[4] = I; HP[5] = t / 400; HP[6] = hash3(x, y, z, 306) * 3; bk = 'sn' + x + ',' + y + ',' + z + ',' + sl; bn = 'A supernova in ' + nameOf(x, y, z, 9); bt = [2, x, y, z];
+        said = `✦ A supernova: light from the death of ${nameOf(x, y, z, 9)}, ${howFar(d * SYS)} off, is arriving now; its remnant is there today`; }
+    }
+  }
+  // a gamma-ray burst, from somewhere far, in some slots of four minutes
+  const gs = floor(T / 240);
+  if (hash3(gs, 0, 0, 311) < 0.4) {
+    const t = T - (gs * 240 + 200 * hash3(gs, 1, 0, 312));
+    if (t > 0 && t < 30) {
+      const I = 12 * Math.exp(-t / 1.5) + 1.5 * Math.exp(-t / 9), zz = 2 * hash3(gs, 2, 0, 313) - 1, ph = hash3(gs, 3, 0, 314) * TAU, s = sqrt(1 - zz * zz);
+      if (I > best) { best = I; HP[0] = s * cos(ph) * 1e6; HP[1] = zz * 1e6; HP[2] = s * sin(ph) * 1e6; HP[3] = 2; HP[4] = I; HP[5] = t / 30; HP[6] = ph; bk = 'grb' + gs; bn = ''; bt = [0, 0, 0, 0];
+        said = '✦ A gamma-ray burst: for a moment a star collapsing in a galaxy billions of light-years off outshone everything'; }
+    }
+  }
+  // a star torn apart by the black hole at the heart of the camera's galaxy
+  const ts = floor(T / 600);
+  if (nGL && glIn > 0.01 && hash3(ts, 5, GL[13] + GL[14] * 7 + GL[15] * 13, 321) < 0.35) {
+    const t = T - (ts * 600 + 400 * hash3(ts, 6, 0, 322)), d = hypot(GL[0] - cx, GL[1] - cy, GL[2] - cz);
+    if (t > 0 && t < 200 && d > 2) {
+      const I = min(1, t / 4) * Math.exp(-max(0, t - 15) / 40) * clamp(1e6 / (d * d), 1, 8);
+      if (I > best) { best = I; HP[0] = GL[0] - cx; HP[1] = GL[1] - cy; HP[2] = GL[2] - cz; HP[3] = 3; HP[4] = I; HP[5] = t / 200; HP[6] = ts % 7; bk = 'tde' + ts; bn = 'A star torn apart by the black hole at the heart of ' + galName(GL[13], GL[14], GL[15]); bt = [6, GL[13], GL[14], GL[15]];
+        said = `✦ A star strayed too near the black hole at the heart of ${galName(GL[13], GL[14], GL[15])} and is being torn apart: its flare fades over two minutes`; }
+    }
+  }
+  if (best < 0.05) HP.fill(0);
+  HPX.key = best < 0.05 ? '' : bk; HPX.name = best < 0.05 ? '' : bn; HPX.tk = bt[0]; HPX.ta = bt[1]; HPX.tb = bt[2]; HPX.tc = bt[3];
+  if (HPX.key && HPX.key !== HPX.said && typeof toast === 'function') { HPX.said = HPX.key; toast(said); }
 }
 // ---------------------------------------------------------------- nebulae (Goal IX)
 // Space is cut into nebula cells NBC star cells wide (240 light-years); one may hold a cloud of gas, with odds set by
@@ -859,7 +917,7 @@ function spaceUniforms(m) {
     m[k] = STARS[q] - CAMU[0]; m[k + 1] = STARS[q + 1] - CAMU[1]; m[k + 2] = STARS[q + 2] - CAMU[2]; m[k + 3] = STARS[q + 3];
     m[k + 4] = 1; m[k + 5] = 0; m[k + 6] = STARS[q + 4]; m[k + 7] = 0;
   }
-  galList(); nebList(); m[868] = nGL; m[869] = glIn; m[870] = GLK; m[871] = nNB;
+  galList(); nebList(); happen(); for (let k = 0; k < 8; k++) m[1100 + k] = HP[k]; m[868] = nGL; m[869] = glIn; m[870] = GLK; m[871] = nNB;
   // the camera in web cells, for the web drawn in the sky
   m[1096] = CAMU[0] / SYS / GW; m[1097] = CAMU[1] / SYS / GW; m[1098] = CAMU[2] / SYS / GW; m[1099] = WEBK;
   for (let i = 0; i < nNB; i++) {
@@ -1007,13 +1065,15 @@ function label() {
     const o = k * 6, jx = ix + k % 3 - 1, jy = iy + (k / 3 | 0) % 3 - 1, jz = iz + (k / 9 | 0) - 1;
     if (STARS[o + 3] && (jx !== sysX || jy !== sysY || jz !== sysZ)) see(STARS[o], STARS[o + 1], STARS[o + 2], STARS[o + 3], jx || jy || jz ? nameOf(jx, jy, jz, 9) + ', ' + starKind(jx, jy, jz, STARS[o + 5], STARS[o + 4]) : 'The home sun', false, 2, jx, jy, jz);
   }
+  // what is happening in the sky, when it is the star's (a supernova) or a galaxy's heart (a star torn apart)
+  if (HPX.name && HPX.tk) { const r = hypot(HP[0], HP[1], HP[2]) * SYS; see(CAMU[0] + HP[0] * SYS, CAMU[1] + HP[1] * SYS, CAMU[2] + HP[2] * SYS, r * 0.01, HPX.name, false, HPX.tk, HPX.ta, HPX.tb, HPX.tc); }
   TGT[0] = 0;
   for (let i = 0; i < nGL; i++) {
     const q = i * 16, a = GL[q + 13], b = GL[q + 14], c = GL[q + 15], gd = hypot(CAMU[0] / SYS - GL[q], CAMU[1] / SYS - GL[q + 1], CAMU[2] / SYS - GL[q + 2]);
     // the black hole at its heart, when near enough to make out
     if (gd < 3 * GL[q + 3]) see(GL[q] * SYS, GL[q + 1] * SYS, GL[q + 2] * SYS, max(0.004 * GL[q + 3] * SYS, gd * SYS * 0.004), 'The black hole at the heart of ' + galName(a, b, c), false, 6, a, b, c);
     if (gd < 1.3 * GL[q + 3]) continue;
-    see(GL[q] * SYS, GL[q + 1] * SYS, GL[q + 2] * SYS, GL[q + 3] * SYS * 0.5, galName(a, b, c).replace(/^t/, 'T') + ', ' + galKind(GL[q + 4], GLS[i]), false, 4, a, b, c);
+    see(GL[q] * SYS, GL[q + 1] * SYS, GL[q + 2] * SYS, GL[q + 3] * SYS * 0.5, galName(a, b, c).replace(/^t/, 'T') + ', ' + galKind(GL[q + 4], GLS[i]) + (GLS[i] === 6 ? ', bending the light of a galaxy far behind it' : ''), false, 4, a, b, c);
   }
   for (let i = 0; i < nNB; i++) {
     const q = i * 8, a = NBI[i * 3], b = NBI[i * 3 + 1], c = NBI[i * 3 + 2];

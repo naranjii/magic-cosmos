@@ -222,7 +222,9 @@ const S_G = /*wgsl*/`
 // height, map z; kind + a seed in the fraction: 0 geyser, 1 volcano; below 0: none)
 struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f,
   sr0: vec4f, sr1: vec4f, sr2: vec4f, sa: vec4f, pl: vec4f, pl2: vec4f, wt: vec4f, pl3: vec4f, bn: vec4f, bd: array<vec4f, 96>,
-  gy: array<vec4f, 8>, fl: array<vec4f, 64>, an: array<vec4f, 25>, gn: vec4f, gx: array<vec4f, 48>, nb: array<vec4f, 8>, wc: vec4f };
+  gy: array<vec4f, 8>, fl: array<vec4f, 64>, an: array<vec4f, 25>, gn: vec4f, gx: array<vec4f, 48>, nb: array<vec4f, 8>, wc: vec4f, hp: array<vec4f, 2> };
+// hp: what is happening in the sky (see happen in space.js): where from the camera (star cells) and its kind (0 none,
+// 1 a supernova, 2 a gamma-ray burst, 3 a star torn apart by a galaxy's black hole); how bright, how far through it, a seed.
 // gn: how many galaxies are in gx, how thick the camera's galaxy is where it is (1 at home), how bright galaxies are.
 // gx: three vec4 per galaxy: centre from the camera (star cells) and radius; normal of its disc and kind + 4 tint
 // + 16 shape (0 plain, 1 barred, 2 ring, 3 lenticular, 4 dwarf, 5 merging);
@@ -857,7 +859,7 @@ fn galD(q: vec3f, R: f32, ty: f32, C: vec4f, sh: f32) -> f32 {
     let b = 1. - u * u - v * v - w * w; if (b > 0.) { d += 4. * b * b; }
   }
   // (merging: two long tails, the heart of the other galaxy off to one side)
-  if (sh > 4.5) {
+  if (abs(sh - 5.) < .5) {
     let k = pow(ak, 8.); let cq = q - vec3f(.55, .05, .3) * R; let c2 = dot(cq, cq) / (R * R);
     d += 1.2 * k * exp(-r / (.9 * R)) * ss(.5 * R, .9 * R, r) * ss(2.3 * R, 1.6 * R, r) * exp(-abs(q.y) / (.03 * R));
     d += 4. * exp(-c2 / .006) + .8 * exp(-c2 / .04) * exp(-abs(cq.y) / (.03 * R));
@@ -871,7 +873,7 @@ fn galC(q: vec3f, R: f32, ty: f32, tint: i32, C: vec4f, sh: f32) -> vec3f {
   if (sh > 1.5 && sh < 2.5) { let k = exp(-pow((r - .62) / .08, 2.)); c = mix(c, vec3f(.55, .72, 1.) * 1.3, k * .85); if (k > .1) { c += vec3f(1.2, .3, .6) * k * ss(.6, .8, vN(q * (40. / R))) * 2.; } return c; }
   if (sh > 2.5 && sh < 3.5) { return mix(vec3f(1., .8, .55), vec3f(1., .86, .66), ss(.04, .5, r)); }
   if (ty < 1.5) { let ak = armK(q, R, C, 0.); c = mix(c, vec3f(.55, .72, 1.) * 1.3, ak * ak * ak * ss(.12, .4, r) * .75); let a = pow(ak, 12.); if (a > .02) { c += vec3f(1.2, .3, .6) * a * ss(.6, .8, vN(q * (40. / R))) * 2.; } }
-  if (sh > 4.5) { let cq = q / R - vec3f(.55, .05, .3); c = mix(c, vec3f(1., .8, .55), exp(-dot(cq, cq) / .02)); }
+  if (abs(sh - 5.) < .5) { let cq = q / R - vec3f(.55, .05, .3); c = mix(c, vec3f(1., .8, .55), exp(-dot(cq, cq) / .02)); }
   return c;
 }
 // dust lanes on the inner edge of the arms
@@ -883,7 +885,7 @@ fn galDust(q: vec3f, R: f32, C: vec4f) -> f32 {
 }
 // a galaxy the camera is in or near: its light marched along the ray through its disc
 fn galMarch(lo: vec3f, ld: vec3f, R: f32, ty: f32, tint: i32, C: vec4f, sh: f32, jit: f32) -> vec3f {
-  let b = dot(lo, ld); let rr = select(1.4, 2.4, sh > 4.5) * R; let dsc = b * b - (dot(lo, lo) - rr * rr);
+  let b = dot(lo, ld); let rr = select(1.4, 2.4, abs(sh - 5.) < .5) * R; let dsc = b * b - (dot(lo, lo) - rr * rr);
   if (dsc <= 0.) { return vec3f(0.); }
   var t0 = max(-b - sqrt(dsc), 0.); var t1 = -b + sqrt(dsc);
   let H = select(.16, .55, ty > 1.5 && ty < 2.5) * R;
@@ -912,11 +914,18 @@ fn galaxies(rd: vec3f, px: f32) -> vec3f {
     if (d < 3. * R) { c += galMarch(lo, ld, R, ty, tint, C, sh, jit) * C.w; continue; }
     let ca = dot(rd, A.xyz) / d; let ar = R / d;
     if (ar < px * 3.) { let s = max(ar * .5, px); c += GTN[tint] * C.w * .25 * R * (ar * ar) / (s * s) * exp(-2. * (1. - ca) / (s * s)); continue; }
-    if (ca < cos(min(ar * select(1.5, 2.5, sh > 4.5), 1.5))) { continue; }
+    if (ca < cos(min(ar * select(1.5, 2.5, abs(sh - 5.) < .5), 1.5))) { continue; }
     var L = vec3f(0.);
     if (abs(ld.y) > 1e-4) {
       let t = -lo.y / ld.y;
       if (t > 0.) { let q = lo + ld * t; let r = length(q.xz); L += galC(q, R, ty, tint, C, sh) * galD(vec3f(q.x, 0., q.z), R, ty, C, sh) * min(2. * (.02 * R + .012 * r) / abs(ld.y), 2. * R); }
+    }
+    // (an elliptical heavy enough, in a cluster, bends the light of a galaxy far behind it into blue arcs round it)
+    if (sh > 5.5) {
+      let mm = sqrt(2. * max(1. - ca, 0.)); let e1 = normalize(cross(A.xyz, select(vec3f(0., 1., 0.), vec3f(1., 0., 0.), abs(A.y) > .9 * d))); let e2 = cross(A.xyz / d, e1);
+      let an = atan2(dot(rd, e2), dot(rd, e1) + 1e-9); let sdv = C.z;
+      let arc = exp(-pow((mm - .5 * ar - .03 * ar * sin(an * 3. + sdv)) / (.015 * ar), 2.)) * pow(ss(-.2, .9, sin(an * 2. + sdv * 3.)), 2.);
+      if (mm > ar * .1) { L += vec3f(.45, .65, 1.) * arc * R * .5 * (.6 + .4 * sin(an * 23. + sdv)); }
     }
     // its bulge (all of an elliptical) as a ball of light
     let bb = length(o - rd * dot(o, rd));
@@ -1099,6 +1108,19 @@ fn webSky(rd: vec3f) -> vec3f {
 }
 fn ringA(r: f32) -> f32 { return ss(1.32, 1.38, r) * ss(2.4, 2.3, r) * (.3 + .7 * (.5 + .5 * sin(r * 43.)) * (.55 + .45 * sin(r * 13. + 1.))) * (1. - .85 * ss(.035, .0, abs(r - 1.86))); }
 // sv: how much shows of the bright stars, of the dense faint field and of the nebula
+// a happening in the sky: a point of light past anything else there, with a halo round it; a supernova blue-white,
+// yellowing and reddening as it fades; a burst violet-white; a star being torn apart blue
+fn happening(rd: vec3f, px: f32) -> vec3f {
+  let A = g.hp[0]; let B = g.hp[1]; if (A.w < .5 || B.x <= 0.) { return vec3f(0.); }
+  let dir = normalize(A.xyz); let m2 = 2. * max(1. - dot(rd, dir), 0.); if (m2 > .02) { return vec3f(0.); }
+  let s = px * 2.2; let m = sqrt(m2);
+  var col = mix(vec3f(.75, .88, 1.), mix(vec3f(1., .82, .5), vec3f(1., .45, .3), ss(.5, 1., B.y)), ss(.05, .5, B.y));
+  if (A.w > 1.5) { col = vec3f(.85, .78, 1.); } if (A.w > 2.5) { col = vec3f(.55, .78, 1.); }
+  // (a cross of light, as from any bright point through an eye or a lens, turned by the seed)
+  let e1 = normalize(cross(dir, select(vec3f(0., 1., 0.), vec3f(1., 0., 0.), abs(dir.y) > .9))); let e2 = cross(dir, e1);
+  let a = atan2(dot(rd, e2), dot(rd, e1) + 1e-9) + B.z; let sp = select(0., pow(abs(cos(a * 2.)), 900.) * exp(-m / (px * 14.)) * .35, m > px * .3);
+  return col * B.x * (exp(-m2 / (s * s)) * 2. + exp(-m / (px * 6.)) * .15 + sp);
+}
 fn space(rd0: vec3f, full: bool, sv: vec3f) -> vec3f {
   let px = 2. * g.up.w * g.res.w;
   // (the baked nebula and the field of stars belong to the galaxy the camera is in: thinner where it is thin, gone
@@ -1121,7 +1143,7 @@ fn space(rd0: vec3f, full: bool, sv: vec3f) -> vec3f {
   if (full) {
     c += (stars(rd, 34., px) + stars(rd.zxy, 85., px) * .8) * sv.x * inG * adB;
     if (sv.y > .001) { c += stars(rd.yzx, 170., px) * sv.y * .22 * inG * adB; }
-    c += galaxies(rd, px) * sv.x * adO;
+    c += galaxies(rd, px) * sv.x * adO + happening(rd, px) * max(sv.x, .3);
     if (inG < .95) { c += webSky(rd) * (1. - inG) * g.wc.w * sv.x * adB; }
     let nN = i32(g.gn.w); let jit = fract(sin(dot(rd, vec3f(12.9898, 78.233, 37.719))) * 43758.5453);
     for (var i = 0; i < nN; i++) { let nb = nebula(rd, i, jit); c = c * mix(1., nb.w, sv.x) + nb.rgb * sv.x * adO; }
